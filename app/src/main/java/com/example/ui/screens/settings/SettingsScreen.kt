@@ -161,7 +161,7 @@ fun SettingsScreen(
                             onClick = { exportLauncher.launch("perfect_memory_backup.json") },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
-                            modifier = Modifier.weight(1f).height(46.dp).testTag("export_backup_button")
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("export_backup_button")
                         ) {
                             Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -170,7 +170,7 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).height(46.dp).testTag("import_backup_button")
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("import_backup_button")
                         ) {
                             Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(17.dp), tint = palette.accent)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -193,28 +193,75 @@ fun SettingsScreen(
             }
 
             item {
-                EditorialSectionCard("Updates", modifier = Modifier.widthIn(max = 680.dp)) {
+                EditorialSectionCard("GitHub Smart Updates", modifier = Modifier.widthIn(max = 680.dp)) {
+                    // Header row strictly holds version + auto-check toggle so status text never overlaps
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Version $currentVersion", fontFamily = InterFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            val repoSlug = "${settings.gitHubOwner}/${settings.gitHubRepo}"
-                            val sub = when (updateCheckState) {
-                                UpdateCheckState.Checking -> "Checking $repoSlug…"
-                                is UpdateCheckState.UpToDate -> "Up to date • $repoSlug (6h cache)"
-                                is UpdateCheckState.UpdateAvailable -> "Version ${updateCheckState.release.tagName} available"
-                                is UpdateCheckState.Error -> updateCheckState.message
-                                UpdateCheckState.Idle -> repoSlug
-                            }
-                            Text(sub, fontFamily = InterFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Version $currentVersion",
+                                fontFamily = InterFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Auto-check on launch",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(
                             checked = settings.autoCheckUpdates,
                             onCheckedChange = onToggleAutoCheckUpdates,
-                            colors = SwitchDefaults.colors(checkedTrackColor = palette.accent)
+                            colors = SwitchDefaults.colors(checkedTrackColor = palette.accent),
+                            modifier = Modifier.testTag("auto_check_updates_switch")
+                        )
+                    }
+
+                    // Dedicated padded status / error block cleanly below the header row
+                    val repoSlug = "${settings.gitHubOwner}/${settings.gitHubRepo}"
+                    val (statusText, statusColor) = when (updateCheckState) {
+                        UpdateCheckState.Checking ->
+                            "Checking $repoSlug…" to MaterialTheme.colorScheme.onSurfaceVariant
+                        is UpdateCheckState.UpToDate ->
+                            "Up to date (v${updateCheckState.checkedVersion}) • cached for 6 hours" to palette.positive
+                        is UpdateCheckState.UpdateAvailable ->
+                            "New release ${updateCheckState.release.tagName} available" to palette.accent
+                        is UpdateCheckState.Error ->
+                            updateCheckState.message to MaterialTheme.colorScheme.error
+                        UpdateCheckState.Idle ->
+                            "Repository: $repoSlug" to MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.subtleSurface)
+                            .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (updateCheckState !is UpdateCheckState.Idle) {
+                            Text(
+                                text = repoSlug,
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = statusText,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = statusColor
                         )
                     }
 
@@ -222,7 +269,7 @@ fun SettingsScreen(
                         onClick = onCheckForUpdates,
                         enabled = updateCheckState !is UpdateCheckState.Checking,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("check_updates_button")
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("check_updates_button")
                     ) {
                         if (updateCheckState is UpdateCheckState.Checking) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)

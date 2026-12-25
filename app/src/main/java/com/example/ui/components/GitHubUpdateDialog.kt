@@ -3,12 +3,16 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,18 +84,24 @@ fun GitHubUpdateDialog(
                     )
                 }
 
-                Text(
-                    text = release.changelog,
-                    fontFamily = InterFontFamily,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 220.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.subtleSurface)
+                        .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(14.dp)
-                )
+                ) {
+                    Text(
+                        text = release.changelog,
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
                 when (downloadState) {
                     is DownloadProgressState.Downloading -> {

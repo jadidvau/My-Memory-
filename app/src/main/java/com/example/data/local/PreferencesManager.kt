@@ -34,7 +34,8 @@ class PreferencesManager(private val context: Context) : GitHubReleaseCache {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val rawOwner = prefs[Keys.GITHUB_OWNER]?.trim()
         val rawRepo = prefs[Keys.GITHUB_REPO]?.trim()
-        val normalizedRepo = if (rawRepo.isNullOrBlank() || rawRepo == "perfect-memory") {
+        val legacyRepos = setOf("perfect-memory", "perfect-memory-app", "perfect-memory-android")
+        val normalizedRepo = if (rawRepo.isNullOrBlank() || rawRepo.lowercase() in legacyRepos) {
             GitHubUpdateService.DEFAULT_REPO
         } else {
             rawRepo

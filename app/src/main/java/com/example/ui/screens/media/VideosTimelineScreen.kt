@@ -129,7 +129,7 @@ fun VideosTimelineScreen(
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier.height(44.dp).testTag("add_videos_button")
+                modifier = Modifier.height(48.dp).testTag("add_videos_button")
             ) {
                 Icon(Icons.Outlined.VideoCall, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
