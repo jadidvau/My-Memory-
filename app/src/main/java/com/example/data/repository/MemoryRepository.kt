@@ -11,7 +11,9 @@ import com.example.data.local.MediaItemEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.PerfectMemoryDatabase
+import com.example.data.local.TripExpenseEntity
 import com.example.data.model.BlockType
+import com.example.data.model.ExpenseCategory
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
 import com.example.data.model.JourneyNodeRole
@@ -22,6 +24,7 @@ import com.example.data.model.MediaItemType
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
+import com.example.data.model.TripExpense
 import com.example.data.service.LocalOnlyStorageSyncService
 import com.example.data.service.LocationHelper
 import com.example.data.service.MediaImportHelper
@@ -49,6 +52,7 @@ class MemoryRepository(
     private val wordDao = db.learnedWordDao()
     private val journeyDao = db.journeyDao()
     private val journeyNodeDao = db.journeyNodeDao()
+    private val tripExpenseDao = db.tripExpenseDao()
 
     val entriesFlow: Flow<List<MemoryEntry>> = combine(
         memoryDao.observeAll(),
@@ -94,14 +98,19 @@ class MemoryRepository(
 
     val journeysFlow: Flow<List<Journey>> = combine(
         journeyDao.observeAll(),
-        journeyNodeDao.observeAll()
-    ) { journeys, nodes ->
+        journeyNodeDao.observeAll(),
+        tripExpenseDao.observeAll()
+    ) { journeys, nodes, expenses ->
         val nodesByJourney = nodes.groupBy { it.journeyId }
+        val expensesByJourney = expenses.groupBy { it.journeyId }
         journeys.map { entity ->
             val sortedNodes = nodesByJourney[entity.id].orEmpty()
                 .sortedWith(compareBy<JourneyNodeEntity> { it.sortOrder }.thenBy { it.arrivedAt })
                 .map { it.toDomain() }
-            entity.toDomain(sortedNodes)
+            val sortedExpenses = expensesByJourney[entity.id].orEmpty()
+                .sortedByDescending { it.spentAt }
+                .map { it.toDomain() }
+            entity.toDomain(sortedNodes, sortedExpenses)
         }
     }
 
@@ -155,7 +164,8 @@ class MemoryRepository(
             locationName = entry.locationName?.trim()?.takeIf { it.isNotBlank() },
             latitude = entry.latitude,
             longitude = entry.longitude,
-            paperStyle = entry.paperStyle
+            paperStyle = entry.paperStyle,
+            peopleCsv = encodeCsv(entry.people)
         )
         memoryDao.upsert(entity)
 
@@ -266,7 +276,8 @@ class MemoryRepository(
         item: MediaItem,
         caption: String,
         locationName: String?,
-        notebookId: String?
+        notebookId: String?,
+        people: List<String> = item.people
     ) = withContext(Dispatchers.IO) {
         mediaItemDao.upsert(
             MediaItemEntity(
@@ -282,7 +293,8 @@ class MemoryRepository(
                 locationName = locationName?.trim()?.takeIf { it.isNotBlank() },
                 latitude = item.latitude,
                 longitude = item.longitude,
-                notebookId = notebookId
+                notebookId = notebookId,
+                peopleCsv = encodeCsv(people)
             )
         )
     }
@@ -357,7 +369,8 @@ class MemoryRepository(
         )
         journeyDao.upsert(entity)
         val existingNodes = journeyNodeDao.getForJourney(id).map { it.toDomain() }
-        entity.toDomain(existingNodes)
+        val existingExpenses = tripExpenseDao.getForJourney(id).map { it.toDomain() }
+        entity.toDomain(existingNodes, existingExpenses)
     }
 
     suspend fun deleteJourney(journeyId: String) = withContext(Dispatchers.IO) {
@@ -384,7 +397,8 @@ class MemoryRepository(
             audioPath = node.audioPath?.takeIf { it.isNotBlank() },
             audioDurationMs = node.audioDurationMs,
             audioWaveformData = node.audioWaveformData,
-            sortOrder = if (node.sortOrder >= 0) node.sortOrder else existingCount
+            sortOrder = if (node.sortOrder >= 0) node.sortOrder else existingCount,
+            peopleCsv = encodeCsv(node.people)
         )
         journeyNodeDao.upsert(entity)
         // Touch parent journey updatedAt
@@ -400,6 +414,29 @@ class MemoryRepository(
 
     suspend fun reorderJourneyNodes(orderedIds: List<String>) = withContext(Dispatchers.IO) {
         journeyNodeDao.reorder(orderedIds)
+    }
+
+    suspend fun saveTripExpense(expense: TripExpense): TripExpense = withContext(Dispatchers.IO) {
+        val id = expense.id.ifBlank { "exp_${UUID.randomUUID().toString().take(8)}" }
+        val entity = TripExpenseEntity(
+            id = id,
+            journeyId = expense.journeyId,
+            nodeId = expense.nodeId?.takeIf { it.isNotBlank() },
+            category = expense.category.name,
+            amountBdt = expense.amountBdt.coerceAtLeast(0.0),
+            payerName = expense.payerName.trim(),
+            note = expense.note.trim(),
+            spentAt = expense.spentAt
+        )
+        tripExpenseDao.upsert(entity)
+        journeyDao.getById(expense.journeyId)?.let { parent ->
+            journeyDao.upsert(parent.copy(updatedAt = System.currentTimeMillis()))
+        }
+        entity.toDomain()
+    }
+
+    suspend fun deleteTripExpense(expenseId: String) = withContext(Dispatchers.IO) {
+        tripExpenseDao.deleteById(expenseId)
     }
 
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> = withContext(Dispatchers.IO) {
@@ -449,6 +486,7 @@ class MemoryRepository(
             latitude = latitude,
             longitude = longitude,
             paperStyle = paperStyle,
+            people = decodeCsv(peopleCsv),
             blocks = blocks
         )
     }
@@ -480,7 +518,8 @@ class MemoryRepository(
             locationName = locationName,
             latitude = latitude,
             longitude = longitude,
-            notebookId = notebookId
+            notebookId = notebookId,
+            people = decodeCsv(peopleCsv)
         )
     }
 
@@ -498,7 +537,10 @@ class MemoryRepository(
         )
     }
 
-    private fun JourneyEntity.toDomain(nodes: List<JourneyNode>): Journey {
+    private fun JourneyEntity.toDomain(
+        nodes: List<JourneyNode>,
+        expenses: List<TripExpense> = emptyList()
+    ): Journey {
         return Journey(
             id = id,
             title = title,
@@ -510,7 +552,8 @@ class MemoryRepository(
             endedAt = endedAt,
             createdAt = createdAt,
             updatedAt = updatedAt,
-            nodes = nodes
+            nodes = nodes,
+            expenses = expenses
         )
     }
 
@@ -532,8 +575,31 @@ class MemoryRepository(
             audioPath = audioPath,
             audioDurationMs = audioDurationMs,
             audioWaveformData = audioWaveformData,
-            sortOrder = sortOrder
+            sortOrder = sortOrder,
+            people = decodeCsv(peopleCsv)
         )
+    }
+
+    private fun TripExpenseEntity.toDomain(): TripExpense {
+        return TripExpense(
+            id = id,
+            journeyId = journeyId,
+            nodeId = nodeId,
+            category = ExpenseCategory.fromName(category),
+            amountBdt = amountBdt,
+            payerName = payerName,
+            note = note,
+            spentAt = spentAt
+        )
+    }
+
+    private fun encodeCsv(list: List<String>): String {
+        return list.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
+    }
+
+    private fun decodeCsv(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     private fun encodeStringList(list: List<String>): String {

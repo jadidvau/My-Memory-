@@ -94,6 +94,7 @@ import com.example.ui.components.DateFormatters
 import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.LocationPickerDialog
+import com.example.ui.components.PeopleTagsInput
 import com.example.ui.components.VideoPlayerCard
 import com.example.ui.components.WaveformBars
 import com.example.ui.components.formatDuration
@@ -114,6 +115,7 @@ fun MemoryEditorScreen(
     learnedWords: List<LearnedWordEntity>,
     savedPlaces: List<String>,
     savedTags: List<String>,
+    savedPeople: List<String> = emptyList(),
     audioRecorder: AudioRecorderManager,
     audioPlayer: AudioPlayerManager,
     onCopyMedia: suspend (Uri, Boolean) -> Result<String>,
@@ -136,6 +138,7 @@ fun MemoryEditorScreen(
     var longitude by remember(existingEntry) { mutableStateOf(existingEntry?.longitude) }
 
     val tags = remember(existingEntry) { mutableStateListOf<String>().apply { addAll(existingEntry?.tags.orEmpty()) } }
+    val people = remember(existingEntry) { mutableStateListOf<String>().apply { addAll(existingEntry?.people.orEmpty()) } }
     var customTagInput by remember { mutableStateOf("") }
 
     val blocks = remember(existingEntry) {
@@ -306,6 +309,7 @@ fun MemoryEditorScreen(
                             latitude = latitude,
                             longitude = longitude,
                             paperStyle = paperStyle,
+                            people = people.toList(),
                             blocks = blocks.toList()
                         )
                     )
@@ -539,6 +543,12 @@ fun MemoryEditorScreen(
                             Icon(Icons.Rounded.Add, contentDescription = "Add tag", tint = palette.accent)
                         }
                     }
+                    PeopleTagsInput(
+                        people = people.toList(),
+                        suggestions = savedPeople,
+                        onAddPerson = { name -> if (people.none { it.equals(name, ignoreCase = true) }) people.add(name) },
+                        onRemovePerson = { name -> people.remove(name) }
+                    )
                 }
             }
         }

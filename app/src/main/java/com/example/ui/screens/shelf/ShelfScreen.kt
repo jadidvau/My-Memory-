@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,11 +60,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Journey
+import com.example.data.model.JourneyNode
+import com.example.data.model.MediaItem
+import com.example.data.model.MediaItemType
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.ui.components.DateFormatters
+import com.example.ui.components.FullScreenPhotoViewer
+import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.HardcoverNotebookCard
+import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.NewNotebookDialog
+import com.example.ui.components.PeoplePillsRow
 import com.example.ui.screens.journey.CreateEditJourneyDialog
 import com.example.ui.screens.journey.JournalTreeCard
 import com.example.ui.screens.journey.JournalTreeEmptyCard
@@ -84,7 +97,11 @@ fun ShelfScreen(
     onOpenJourney: (String) -> Unit,
     onViewJourneyOnMap: (String) -> Unit,
     onSaveJourney: (title: String, subtitle: String, startLabel: String, destLabel: String, coverHex: String, existingId: String?) -> Unit,
-    onDeleteJourney: (String) -> Unit
+    onDeleteJourney: (String) -> Unit,
+    allPeople: List<String> = emptyList(),
+    filteredMedia: List<MediaItem> = emptyList(),
+    filteredJourneyNodes: List<Pair<Journey, JourneyNode>> = emptyList(),
+    onOpenCalendar: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -97,6 +114,8 @@ fun ShelfScreen(
     var showCreateJourneyDialog by remember { mutableStateOf(false) }
     var editingJourney by remember { mutableStateOf<Journey?>(null) }
     var deletingJourney by remember { mutableStateOf<Journey?>(null) }
+    var zoomedPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var playingVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Column(
         modifier = Modifier
@@ -132,15 +151,27 @@ fun ShelfScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier.testTag("theme_toggle_button")
-            ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = "Toggle theme",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenCalendar,
+                    modifier = Modifier.testTag("shelf_calendar_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarMonth,
+                        contentDescription = s.calendarTitle,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(
+                    onClick = onToggleTheme,
+                    modifier = Modifier.testTag("theme_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = "Toggle theme",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
 
@@ -225,13 +256,49 @@ fun ShelfScreen(
                     }
                 }
 
+                if (allPeople.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = 680.dp)
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            allPeople.take(15).forEach { person ->
+                                val active = searchQuery.equals(person, ignoreCase = true)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) palette.accentSoft else MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, if (active) palette.accent else palette.hairline, RoundedCornerShape(8.dp))
+                                        .clickable { onSearchChange(if (active) "" else person) }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = if (active) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = person,
+                                        fontFamily = fontForText(person, s.uiFont(InterFontFamily)),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (active) palette.accent else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     AnimatedVisibility(visible = searchQuery.isNotBlank()) {
                         Column(
                             modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (filteredEntries.isEmpty()) {
+                            if (filteredEntries.isEmpty() && filteredMedia.isEmpty() && filteredJourneyNodes.isEmpty()) {
                                 Text(
                                     text = s.noMatchingEntries,
                                     fontFamily = s.uiFont(InterFontFamily),
@@ -249,7 +316,7 @@ fun ShelfScreen(
                                             .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
                                             .clickable { onOpenMemory(entry.notebookId, entry.id) }
                                     ) {
-                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(DateFormatters.shortDate(entry.createdAt), fontFamily = InterFontFamily, fontSize = 10.sp, color = palette.accent)
                                             Text(
                                                 text = entry.title,
@@ -268,6 +335,58 @@ fun ShelfScreen(
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                            }
+                                            PeoplePillsRow(entry.people)
+                                        }
+                                    }
+                                }
+
+                                if (filteredJourneyNodes.isNotEmpty()) {
+                                    Text(s.matchingStops, fontFamily = s.uiFont(InterFontFamily), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent, modifier = Modifier.padding(top = 6.dp))
+                                    filteredJourneyNodes.forEach { (jrn, node) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                                                .clickable { onOpenJourney(jrn.id) }
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Icon(Icons.Outlined.AltRoute, contentDescription = null, tint = palette.accent, modifier = Modifier.size(13.dp))
+                                                    Text(jrn.title, fontSize = 10.sp, color = palette.accent)
+                                                }
+                                                Text(node.title, fontFamily = fontForText(node.title, LoraFontFamily), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                                PeoplePillsRow(node.people)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (filteredMedia.isNotEmpty()) {
+                                    Text(s.matchingPhotosVideos, fontFamily = s.uiFont(InterFontFamily), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent, modifier = Modifier.padding(top = 6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        filteredMedia.forEach { item ->
+                                            val isVid = item.type == MediaItemType.VIDEO
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(86.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(androidx.compose.ui.graphics.Color(0xFF101318))
+                                                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        if (isVid) playingVideo = item.filePath to item.caption
+                                                        else zoomedPhoto = item.filePath to item.caption
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val p = if (isVid) item.thumbnailPath ?: "" else item.filePath
+                                                if (p.isNotBlank()) LocalPhotoImage(p, item.caption, Modifier.fillMaxSize())
+                                                if (isVid) Icon(Icons.Outlined.PlayCircleOutline, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(26.dp))
                                             }
                                         }
                                     }
@@ -452,6 +571,14 @@ fun ShelfScreen(
                 TextButton(onClick = { deletingJourney = null }) { Text(s.cancel) }
             }
         )
+    }
+
+    zoomedPhoto?.let { (path, cap) ->
+        FullScreenPhotoViewer(photoPath = path, caption = cap, onDismiss = { zoomedPhoto = null })
+    }
+
+    playingVideo?.let { (path, cap) ->
+        FullScreenVideoDialog(videoPath = path, caption = cap, onDismiss = { playingVideo = null })
     }
 }
 

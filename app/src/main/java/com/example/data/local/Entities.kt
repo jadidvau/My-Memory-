@@ -41,7 +41,8 @@ data class MemoryEntryEntity(
     val locationName: String?,
     val latitude: Double?,
     val longitude: Double?,
-    val paperStyle: String = "PLAIN"
+    val paperStyle: String = "PLAIN",
+    val peopleCsv: String = ""
 )
 
 @Entity(
@@ -81,7 +82,8 @@ data class MediaItemEntity(
     val locationName: String?,
     val latitude: Double?,
     val longitude: Double?,
-    val notebookId: String?
+    val notebookId: String?,
+    val peopleCsv: String = ""
 )
 
 @Entity(tableName = "map_pins", indices = [Index("createdAt")])
@@ -147,5 +149,29 @@ data class JourneyNodeEntity(
     val audioPath: String?,
     val audioDurationMs: Long,
     val audioWaveformData: String,
-    val sortOrder: Int
+    val sortOrder: Int,
+    val peopleCsv: String = ""
+)
+
+@Entity(
+    tableName = "trip_expenses",
+    foreignKeys = [
+        ForeignKey(
+            entity = JourneyEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["journeyId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("journeyId"), Index("spentAt")]
+)
+data class TripExpenseEntity(
+    @PrimaryKey val id: String,
+    val journeyId: String,
+    val nodeId: String?,
+    val category: String, // "TRANSPORT", "FOOD", "STAY", "TICKET", "OTHER"
+    val amountBdt: Double,
+    val payerName: String,
+    val note: String,
+    val spentAt: Long
 )

@@ -190,3 +190,27 @@ interface JourneyNodeDao {
         }
     }
 }
+
+@Dao
+interface TripExpenseDao {
+    @Query("SELECT * FROM trip_expenses ORDER BY spentAt DESC")
+    fun observeAll(): Flow<List<TripExpenseEntity>>
+
+    @Query("SELECT * FROM trip_expenses WHERE journeyId = :journeyId ORDER BY spentAt DESC")
+    fun observeForJourney(journeyId: String): Flow<List<TripExpenseEntity>>
+
+    @Query("SELECT * FROM trip_expenses WHERE journeyId = :journeyId ORDER BY spentAt DESC")
+    suspend fun getForJourney(journeyId: String): List<TripExpenseEntity>
+
+    @Query("SELECT * FROM trip_expenses ORDER BY spentAt DESC")
+    suspend fun getAll(): List<TripExpenseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(expense: TripExpenseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(expenses: List<TripExpenseEntity>)
+
+    @Query("DELETE FROM trip_expenses WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

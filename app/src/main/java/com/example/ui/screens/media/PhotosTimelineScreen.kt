@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.AlertDialog
@@ -61,6 +62,7 @@ import com.example.data.model.Notebook
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoPagerViewer
 import com.example.ui.components.LocalPhotoImage
+import com.example.ui.components.PeopleTagsInput
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -73,9 +75,11 @@ fun PhotosTimelineScreen(
     notebooks: List<Notebook>,
     isImporting: Boolean,
     onImportPhotos: (List<Uri>) -> Unit,
-    onUpdatePhotoMeta: (item: MediaItem, caption: String, locationName: String?, notebookId: String?) -> Unit,
+    onUpdatePhotoMeta: (item: MediaItem, caption: String, locationName: String?, notebookId: String?, people: List<String>) -> Unit,
     onDeletePhoto: (MediaItem) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    savedPeople: List<String> = emptyList(),
+    onOpenCalendar: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = LocalJournalPalette.current
@@ -155,7 +159,10 @@ fun PhotosTimelineScreen(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenCalendar, modifier = Modifier.testTag("photos_calendar_button")) {
+                    Icon(Icons.Outlined.CalendarMonth, contentDescription = s.calendarTitle, tint = MaterialTheme.colorScheme.onSurface)
+                }
                 IconButton(
                     onClick = {
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -308,10 +315,11 @@ fun PhotosTimelineScreen(
         var caption by remember(item) { mutableStateOf(item.caption) }
         var locName by remember(item) { mutableStateOf(item.locationName ?: "") }
         var selectedNbId by remember(item) { mutableStateOf(item.notebookId) }
+        var people by remember(item) { mutableStateOf(item.people) }
 
         AlertDialog(
             onDismissRequest = { editingPhoto = null },
-            title = { Text("Photo Details", fontFamily = LoraFontFamily) },
+            title = { Text(s.photoDetails, fontFamily = s.uiFont(LoraFontFamily)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -354,13 +362,19 @@ fun PhotosTimelineScreen(
                             }
                         }
                     }
+                    PeopleTagsInput(
+                        people = people,
+                        suggestions = savedPeople,
+                        onAddPerson = { name -> if (people.none { it.equals(name, ignoreCase = true) }) people = people + name },
+                        onRemovePerson = { name -> people = people - name }
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    onUpdatePhotoMeta(item, caption, locName, selectedNbId)
+                    onUpdatePhotoMeta(item, caption, locName, selectedNbId, people)
                     editingPhoto = null
-                }) { Text("Save", color = palette.accent) }
+                }) { Text(s.save, color = palette.accent) }
             },
             dismissButton = {
                 TextButton(onClick = { editingPhoto = null }) { Text("Cancel") }

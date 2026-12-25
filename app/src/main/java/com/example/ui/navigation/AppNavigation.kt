@@ -32,6 +32,7 @@ import androidx.navigation.navArgument
 import com.example.ui.components.EditorialBottomNavBar
 import com.example.ui.components.GitHubUpdateDialog
 import com.example.ui.components.TopTab
+import com.example.ui.screens.calendar.MemoryCalendarScreen
 import com.example.ui.screens.editor.MemoryEditorScreen
 import com.example.ui.screens.journey.JourneyDetailScreen
 import com.example.ui.screens.map.TourMapScreen
@@ -55,6 +56,8 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val notebooks by viewModel.notebooks.collectAsStateWithLifecycle()
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
     val filteredEntries by viewModel.filteredEntries.collectAsStateWithLifecycle()
+    val filteredMedia by viewModel.filteredMedia.collectAsStateWithLifecycle()
+    val filteredJourneyNodes by viewModel.filteredJourneyNodes.collectAsStateWithLifecycle()
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val mapPins by viewModel.mapPins.collectAsStateWithLifecycle()
@@ -62,6 +65,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val learnedWords by viewModel.learnedWords.collectAsStateWithLifecycle()
     val allTags by viewModel.allTags.collectAsStateWithLifecycle()
     val savedPlaces by viewModel.savedPlaces.collectAsStateWithLifecycle()
+    val allPeople by viewModel.allPeople.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
@@ -123,7 +127,11 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onSaveJourney = { title, subtitle, startLabel, destLabel, coverHex, existingId ->
                             viewModel.saveJourney(title, subtitle, startLabel, destLabel, coverHex, existingId)
                         },
-                        onDeleteJourney = viewModel::deleteJourney
+                        onDeleteJourney = viewModel::deleteJourney,
+                        allPeople = allPeople,
+                        filteredMedia = filteredMedia,
+                        filteredJourneyNodes = filteredJourneyNodes,
+                        onOpenCalendar = { navController.navigate("calendar") }
                     )
                 }
 
@@ -135,7 +143,9 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onImportPhotos = { uris -> viewModel.importPhotos(uris) },
                         onUpdatePhotoMeta = viewModel::updateMediaItemMeta,
                         onDeletePhoto = viewModel::deleteMediaItem,
-                        onShowMessage = viewModel::showToast
+                        onShowMessage = viewModel::showToast,
+                        savedPeople = allPeople,
+                        onOpenCalendar = { navController.navigate("calendar") }
                     )
                 }
 
@@ -146,7 +156,20 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         isImporting = isImportingMedia,
                         onImportVideos = { uris -> viewModel.importVideos(uris) },
                         onUpdateVideoMeta = viewModel::updateMediaItemMeta,
-                        onDeleteVideo = viewModel::deleteMediaItem
+                        onDeleteVideo = viewModel::deleteMediaItem,
+                        savedPeople = allPeople
+                    )
+                }
+
+                composable("calendar") {
+                    MemoryCalendarScreen(
+                        entries = allEntries,
+                        photos = photos,
+                        videos = videos,
+                        journeys = journeys,
+                        onBack = { navController.popBackStack() },
+                        onOpenNotebook = { nbId -> navController.navigate("notebook/$nbId") },
+                        onOpenJourney = { jId -> navController.navigate("journey/$jId") }
                     )
                 }
 
@@ -220,7 +243,18 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                                 navigateToMapTab()
                             },
                             onCopyMedia = viewModel::copyMediaFileForEditor,
-                            onShowMessage = viewModel::showToast
+                            onShowMessage = viewModel::showToast,
+                            savedPeople = allPeople,
+                            onSaveExpense = viewModel::saveTripExpense,
+                            onDeleteExpense = viewModel::deleteTripExpense,
+                            onExportPdf = {
+                                viewModel.exportJourneyPdf(
+                                    journey = journey,
+                                    isBangla = appStrings.isBangla,
+                                    shareTitle = appStrings.pdfReadyTitle,
+                                    errorMsg = appStrings.pdfExportFailed
+                                )
+                            }
                         )
                     }
                 }
@@ -252,6 +286,15 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                             onOpenOnMap = { lat, lon ->
                                 focusLatLon = lat to lon
                                 navigateToMapTab()
+                            },
+                            onExportPdf = {
+                                viewModel.exportNotebookPdf(
+                                    notebook = notebook,
+                                    entries = nbEntries,
+                                    isBangla = appStrings.isBangla,
+                                    shareTitle = appStrings.pdfReadyTitle,
+                                    errorMsg = appStrings.pdfExportFailed
+                                )
                             }
                         )
                     }
@@ -280,6 +323,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         learnedWords = learnedWords,
                         savedPlaces = savedPlaces,
                         savedTags = allTags,
+                        savedPeople = allPeople,
                         audioRecorder = viewModel.audioRecorder,
                         audioPlayer = viewModel.audioPlayer,
                         onCopyMedia = viewModel::copyMediaFileForEditor,

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
@@ -71,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,17 +95,21 @@ import com.example.data.model.AvailableMoods
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
 import com.example.data.model.JourneyNodeRole
+import com.example.data.model.TripExpense
 import com.example.data.model.moodById
 import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
 import com.example.data.service.LocationHelper
 import com.example.data.service.MapSearchService
 import com.example.data.service.NominatimPlaceResult
+import com.example.data.service.PdfBookExporter
 import com.example.ui.components.AudioVoiceNoteCard
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.LocalPhotoImage
+import com.example.ui.components.PeoplePillsRow
+import com.example.ui.components.PeopleTagsInput
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -127,17 +133,25 @@ fun JourneyDetailScreen(
     onViewRouteOnMap: () -> Unit,
     onFocusCoordOnMap: (Double, Double) -> Unit,
     onCopyMedia: suspend (Uri, Boolean) -> Result<String>,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    savedPeople: List<String> = emptyList(),
+    onSaveExpense: (TripExpense) -> Unit = {},
+    onDeleteExpense: (String) -> Unit = {},
+    onExportPdf: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Stops, 1 = Expenses
     var showEditJourneyDialog by remember { mutableStateOf(false) }
     var showDeleteJourneyConfirm by remember { mutableStateOf(false) }
     var editingNode by remember { mutableStateOf<JourneyNode?>(null) }
     var isCreatingNode by remember { mutableStateOf(false) }
     var deletingNode by remember { mutableStateOf<JourneyNode?>(null) }
+    var isCreatingExpense by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<TripExpense?>(null) }
+    var deletingExpense by remember { mutableStateOf<TripExpense?>(null) }
     var zoomedPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
     var playingVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -183,6 +197,12 @@ fun JourneyDetailScreen(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                IconButton(
+                    onClick = onExportPdf,
+                    modifier = Modifier.testTag("export_journey_pdf_button")
+                ) {
+                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = s.exportPdfBook, tint = palette.accent, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { showEditJourneyDialog = true }) {
                     Icon(Icons.Outlined.Edit, contentDescription = s.editJourney, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -242,7 +262,59 @@ fun JourneyDetailScreen(
             }
             HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
-            if (nodes.isEmpty()) {
+            // Clean Stops | Expenses Switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.subtleSurface)
+                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val expTotal = journey.totalExpenseBdt
+                val expLabel = if (expTotal > 0.0) "${s.expensesTab} • ৳${PdfBookExporter.formatBdt(expTotal)}" else s.expensesTab
+                listOf(s.stopsTab to "journey_tab_stops", expLabel to "journey_tab_expenses").forEachIndexed { idx, (label, tag) ->
+                    val active = selectedTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
+                            .border(
+                                width = if (active) 1.dp else 0.dp,
+                                color = if (active) palette.hairline else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { selectedTab = idx }
+                            .testTag(tag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = palette.hairline)
+
+            if (selectedTab == 1) {
+                JourneyExpensesSection(
+                    journey = journey,
+                    onAddClick = { isCreatingExpense = true },
+                    onEditExpense = { editingExpense = it },
+                    onDeleteExpense = { deletingExpense = it }
+                )
+            } else if (nodes.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(36.dp),
                     contentAlignment = Alignment.Center
@@ -488,6 +560,8 @@ fun JourneyDetailScreen(
                                         )
                                     }
 
+                                    PeoplePillsRow(node.people)
+
                                     HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
                                     Row(
@@ -533,7 +607,7 @@ fun JourneyDetailScreen(
         }
 
         FloatingActionButton(
-            onClick = { isCreatingNode = true },
+            onClick = { if (selectedTab == 1) isCreatingExpense = true else isCreatingNode = true },
             containerColor = palette.accent,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             shape = RoundedCornerShape(14.dp),
@@ -541,9 +615,9 @@ fun JourneyDetailScreen(
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 20.dp, bottom = 20.dp)
-                .testTag("add_journey_node_fab")
+                .testTag(if (selectedTab == 1) "add_expense_fab" else "add_journey_node_fab")
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = s.addStopNode)
+            Icon(Icons.Rounded.Add, contentDescription = if (selectedTab == 1) s.addExpense else s.addStopNode)
         }
     }
 
@@ -604,6 +678,7 @@ fun JourneyDetailScreen(
             defaultRole = suggestedRole,
             defaultSortOrder = editingNode?.sortOrder ?: nodes.size,
             audioRecorder = audioRecorder,
+            savedPeople = savedPeople,
             onCopyMedia = onCopyMedia,
             onShowMessage = onShowMessage,
             onDismiss = {
@@ -614,6 +689,47 @@ fun JourneyDetailScreen(
                 onSaveNode(node)
                 isCreatingNode = false
                 editingNode = null
+            }
+        )
+    }
+
+    if (isCreatingExpense || editingExpense != null) {
+        val payerSuggestions = remember(savedPeople, journey.expenses, journey.nodes) {
+            (savedPeople + journey.expenses.map { it.payerName } + journey.nodes.flatMap { it.people })
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+        }
+        TripExpenseEditorDialog(
+            journeyId = journey.id,
+            nodes = nodes,
+            payerSuggestions = payerSuggestions,
+            existing = editingExpense,
+            onDismiss = {
+                isCreatingExpense = false
+                editingExpense = null
+            },
+            onSave = { exp ->
+                onSaveExpense(exp)
+                isCreatingExpense = false
+                editingExpense = null
+            }
+        )
+    }
+
+    deletingExpense?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingExpense = null },
+            title = { Text(s.deleteExpenseTitle, fontFamily = s.uiFont(LoraFontFamily)) },
+            text = { Text(s.deleteExpenseBody, fontFamily = s.uiFont(InterFontFamily)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteExpense(target.id)
+                    deletingExpense = null
+                }) { Text(s.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingExpense = null }) { Text(s.cancel) }
             }
         )
     }
@@ -637,6 +753,7 @@ fun JourneyNodeEditorDialog(
     initialLat: Double? = null,
     initialLon: Double? = null,
     audioRecorder: AudioRecorderManager,
+    savedPeople: List<String> = emptyList(),
     onCopyMedia: suspend (Uri, Boolean) -> Result<String>,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -658,6 +775,7 @@ fun JourneyNodeEditorDialog(
     var moodId by remember { mutableStateOf(existingNode?.moodId ?: "calm") }
     val photoPaths = remember { mutableStateListOf<String>().apply { addAll(existingNode?.photoPaths.orEmpty()) } }
     val videoPaths = remember { mutableStateListOf<String>().apply { addAll(existingNode?.videoPaths.orEmpty()) } }
+    val people = remember { mutableStateListOf<String>().apply { addAll(existingNode?.people.orEmpty()) } }
     var audioPath by remember { mutableStateOf(existingNode?.audioPath) }
     var audioDurationMs by remember { mutableStateOf(existingNode?.audioDurationMs ?: 0L) }
     var audioWaveform by remember { mutableStateOf(existingNode?.audioWaveformData ?: "") }
@@ -953,6 +1071,13 @@ fun JourneyNodeEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                PeopleTagsInput(
+                    people = people.toList(),
+                    suggestions = savedPeople,
+                    onAddPerson = { name -> if (people.none { it.equals(name, ignoreCase = true) }) people.add(name) },
+                    onRemovePerson = { name -> people.remove(name) }
+                )
+
                 // Real Photos, Videos & Voice Note pickers
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
@@ -1035,7 +1160,8 @@ fun JourneyNodeEditorDialog(
                                     audioPath = audioPath,
                                     audioDurationMs = audioDurationMs,
                                     audioWaveformData = audioWaveform,
-                                    sortOrder = existingNode?.sortOrder ?: defaultSortOrder
+                                    sortOrder = existingNode?.sortOrder ?: defaultSortOrder,
+                                    people = people.toList()
                                 )
                             )
                         },

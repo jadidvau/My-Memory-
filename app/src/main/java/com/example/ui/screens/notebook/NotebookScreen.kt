@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -64,6 +65,7 @@ import com.example.ui.components.DateFormatters
 import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.NewNotebookDialog
+import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.VideoPlayerCard
 import com.example.ui.components.paperTexture
 import com.example.ui.theme.InterFontFamily
@@ -84,7 +86,8 @@ fun NotebookScreen(
     onEditEntry: (String) -> Unit,
     onToggleFavorite: (MemoryEntry) -> Unit,
     onDeleteEntry: (String) -> Unit,
-    onOpenOnMap: (lat: Double, lon: Double) -> Unit
+    onOpenOnMap: (lat: Double, lon: Double) -> Unit,
+    onExportPdf: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -137,6 +140,12 @@ fun NotebookScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                IconButton(
+                    onClick = onExportPdf,
+                    modifier = Modifier.testTag("export_notebook_pdf_button")
+                ) {
+                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = s.exportPdfBook, tint = palette.accent, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { showEditNotebookDialog = true }) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit notebook", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -272,6 +281,8 @@ fun NotebookScreen(
                                         Text(entry.locationName, fontSize = 12.sp, color = palette.accent, fontFamily = fontForText(entry.locationName, InterFontFamily))
                                     }
                                 }
+
+                                PeoplePillsRow(entry.people)
 
                                 HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 

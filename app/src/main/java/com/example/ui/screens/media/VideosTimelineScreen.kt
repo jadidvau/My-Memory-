@@ -60,6 +60,8 @@ import com.example.data.model.Notebook
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.LocalPhotoImage
+import com.example.ui.components.PeoplePillsRow
+import com.example.ui.components.PeopleTagsInput
 import com.example.ui.components.formatBytes
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.InterFontFamily
@@ -73,8 +75,9 @@ fun VideosTimelineScreen(
     notebooks: List<Notebook>,
     isImporting: Boolean,
     onImportVideos: (List<Uri>) -> Unit,
-    onUpdateVideoMeta: (item: MediaItem, caption: String, locationName: String?, notebookId: String?) -> Unit,
-    onDeleteVideo: (MediaItem) -> Unit
+    onUpdateVideoMeta: (item: MediaItem, caption: String, locationName: String?, notebookId: String?, people: List<String>) -> Unit,
+    onDeleteVideo: (MediaItem) -> Unit,
+    savedPeople: List<String> = emptyList()
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -285,6 +288,7 @@ fun VideosTimelineScreen(
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            PeoplePillsRow(video.people, modifier = Modifier.padding(top = 4.dp))
                                         }
                                         IconButton(onClick = { editingVideo = video }) {
                                             Icon(Icons.Outlined.Edit, contentDescription = "Edit video details", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
@@ -314,10 +318,11 @@ fun VideosTimelineScreen(
         var caption by remember(item) { mutableStateOf(item.caption) }
         var locName by remember(item) { mutableStateOf(item.locationName ?: "") }
         var selectedNbId by remember(item) { mutableStateOf(item.notebookId) }
+        var people by remember(item) { mutableStateOf(item.people) }
 
         AlertDialog(
             onDismissRequest = { editingVideo = null },
-            title = { Text("Video Details", fontFamily = LoraFontFamily) },
+            title = { Text(s.videoDetails, fontFamily = s.uiFont(LoraFontFamily)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -354,13 +359,19 @@ fun VideosTimelineScreen(
                             }
                         }
                     }
+                    PeopleTagsInput(
+                        people = people,
+                        suggestions = savedPeople,
+                        onAddPerson = { name -> if (people.none { it.equals(name, ignoreCase = true) }) people = people + name },
+                        onRemovePerson = { name -> people = people - name }
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    onUpdateVideoMeta(item, caption, locName, selectedNbId)
+                    onUpdateVideoMeta(item, caption, locName, selectedNbId, people)
                     editingVideo = null
-                }) { Text("Save", color = palette.accent) }
+                }) { Text(s.save, color = palette.accent) }
             },
             dismissButton = {
                 TextButton(onClick = { editingVideo = null }) { Text("Cancel") }

@@ -18,7 +18,9 @@ import com.example.data.model.MediaItem
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
+import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
+import com.example.data.service.PdfBookExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -96,6 +98,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .distinct()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allPeople: StateFlow<List<String>> = combine(allEntries, photos, videos, journeys) { entries, ph, vd, jrns ->
+        buildList {
+            entries.forEach { addAll(it.people) }
+            ph.forEach { addAll(it.people) }
+            vd.forEach { addAll(it.people) }
+            jrns.forEach { j ->
+                j.nodes.forEach { addAll(it.people) }
+                j.expenses.forEach { if (it.payerName.isNotBlank()) add(it.payerName.trim()) }
+            }
+        }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val filteredEntries: StateFlow<List<MemoryEntry>> = combine(
         allEntries,
         notebooks,
@@ -108,8 +126,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             entry.title.lowercase().contains(q) ||
                 entry.previewText.lowercase().contains(q) ||
                 entry.tags.any { it.lowercase().contains(q) } ||
+                entry.people.any { it.lowercase().contains(q) } ||
                 (entry.locationName?.lowercase()?.contains(q) == true) ||
                 (nbTitleById[entry.notebookId]?.contains(q) == true)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val filteredMedia: StateFlow<List<MediaItem>> = combine(photos, videos, _searchQuery) { ph, vd, query ->
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else (ph + vd).filter { item ->
+            item.caption.lowercase().contains(q) ||
+                (item.locationName?.lowercase()?.contains(q) == true) ||
+                item.people.any { it.lowercase().contains(q) }
+        }.sortedByDescending { it.takenAt }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val filteredJourneyNodes: StateFlow<List<Pair<Journey, JourneyNode>>> = combine(journeys, _searchQuery) { jrns, query ->
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else jrns.flatMap { j ->
+            j.nodes.filter { n ->
+                n.title.lowercase().contains(q) ||
+                    n.placeName.lowercase().contains(q) ||
+                    n.notes.lowercase().contains(q) ||
+                    n.people.any { it.lowercase().contains(q) }
+            }.map { j to it }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -202,9 +244,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateMediaItemMeta(item: MediaItem, caption: String, locationName: String?, notebookId: String?) {
+    fun updateMediaItemMeta(
+        item: MediaItem,
+        caption: String,
+        locationName: String?,
+        notebookId: String?,
+        people: List<String> = item.people
+    ) {
         viewModelScope.launch {
-            repo.updateMediaItemMeta(item, caption, locationName, notebookId)
+            repo.updateMediaItemMeta(item, caption, locationName, notebookId, people)
             _toastMessage.value = "Details updated"
         }
     }
@@ -286,6 +334,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reorderJourneyNodes(orderedIds: List<String>) {
         viewModelScope.launch { repo.reorderJourneyNodes(orderedIds) }
+    }
+
+    fun saveTripExpense(expense: TripExpense) {
+        viewModelScope.launch {
+            repo.saveTripExpense(expense)
+            _toastMessage.value = "Expense saved"
+        }
+    }
+
+    fun deleteTripExpense(expenseId: String) {
+        viewModelScope.launch {
+            repo.deleteTripExpense(expenseId)
+            _toastMessage.value = "Expense removed"
+        }
+    }
+
+    fun exportNotebookPdf(notebook: Notebook, entries: List<MemoryEntry>, isBangla: Boolean, shareTitle: String, errorMsg: String) {
+        viewModelScope.launch {
+            _toastMessage.value = if (isBangla) "PDF বই তৈরি হচ্ছে…" else "Preparing PDF book…"
+            PdfBookExporter.exportNotebookPdf(getApplication(), notebook, entries, isBangla)
+                .onSuccess { file ->
+                    PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                        .onFailure { _toastMessage.value = errorMsg }
+                }
+                .onFailure { _toastMessage.value = errorMsg }
+        }
+    }
+
+    fun exportJourneyPdf(journey: Journey, isBangla: Boolean, shareTitle: String, errorMsg: String) {
+        viewModelScope.launch {
+            _toastMessage.value = if (isBangla) "PDF বই তৈরি হচ্ছে…" else "Preparing PDF book…"
+            PdfBookExporter.exportJourneyPdf(getApplication(), journey, isBangla)
+                .onSuccess { file ->
+                    PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                        .onFailure { _toastMessage.value = errorMsg }
+                }
+                .onFailure { _toastMessage.value = errorMsg }
+        }
     }
 
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> {

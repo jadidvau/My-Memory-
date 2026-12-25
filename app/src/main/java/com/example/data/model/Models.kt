@@ -100,6 +100,7 @@ data class MemoryEntry(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val paperStyle: String = "PLAIN",
+    val people: List<String> = emptyList(),
     val blocks: List<MediaBlock> = emptyList()
 ) {
     val previewText: String
@@ -125,7 +126,8 @@ data class MediaItem(
     val locationName: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val notebookId: String? = null
+    val notebookId: String? = null,
+    val people: List<String> = emptyList()
 )
 
 data class MapPin(
@@ -169,10 +171,36 @@ data class JourneyNode(
     val audioPath: String? = null,
     val audioDurationMs: Long = 0L,
     val audioWaveformData: String = "",
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val people: List<String> = emptyList()
 ) {
     val hasLocation: Boolean get() = latitude != null && longitude != null
 }
+
+enum class ExpenseCategory {
+    TRANSPORT,
+    FOOD,
+    STAY,
+    TICKET,
+    OTHER;
+
+    companion object {
+        fun fromName(raw: String): ExpenseCategory {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OTHER
+        }
+    }
+}
+
+data class TripExpense(
+    val id: String,
+    val journeyId: String,
+    val nodeId: String? = null,
+    val category: ExpenseCategory = ExpenseCategory.OTHER,
+    val amountBdt: Double = 0.0,
+    val payerName: String = "",
+    val note: String = "",
+    val spentAt: Long = System.currentTimeMillis()
+)
 
 data class Journey(
     val id: String,
@@ -185,8 +213,11 @@ data class Journey(
     val endedAt: Long? = null,
     val createdAt: Long,
     val updatedAt: Long,
-    val nodes: List<JourneyNode> = emptyList()
-)
+    val nodes: List<JourneyNode> = emptyList(),
+    val expenses: List<TripExpense> = emptyList()
+) {
+    val totalExpenseBdt: Double get() = expenses.sumOf { it.amountBdt }
+}
 
 data class StorageStats(
     val notebookCount: Int = 0,

@@ -11,6 +11,7 @@ import com.example.data.local.MediaItemEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.PerfectMemoryDatabase
+import com.example.data.local.TripExpenseEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -38,10 +39,11 @@ class LocalBackupService(
             val words = db.learnedWordDao().getAll()
             val journeys = db.journeyDao().getAll()
             val journeyNodes = db.journeyNodeDao().getAll()
+            val tripExpenses = db.tripExpenseDao().getAll()
 
             val root = JSONObject().apply {
                 put("app", "Perfect Memory")
-                put("schemaVersion", 3)
+                put("schemaVersion", 4)
                 put("exportedAt", System.currentTimeMillis())
 
                 put("notebooks", JSONArray().apply {
@@ -74,6 +76,7 @@ class LocalBackupService(
                             put("latitude", m.latitude ?: JSONObject.NULL)
                             put("longitude", m.longitude ?: JSONObject.NULL)
                             put("paperStyle", m.paperStyle)
+                            put("peopleCsv", m.peopleCsv)
                         })
                     }
                 })
@@ -109,6 +112,7 @@ class LocalBackupService(
                             put("latitude", item.latitude ?: JSONObject.NULL)
                             put("longitude", item.longitude ?: JSONObject.NULL)
                             put("notebookId", item.notebookId ?: JSONObject.NULL)
+                            put("peopleCsv", item.peopleCsv)
                         })
                     }
                 })
@@ -176,6 +180,22 @@ class LocalBackupService(
                             put("audioDurationMs", n.audioDurationMs)
                             put("audioWaveformData", n.audioWaveformData)
                             put("sortOrder", n.sortOrder)
+                            put("peopleCsv", n.peopleCsv)
+                        })
+                    }
+                })
+
+                put("tripExpenses", JSONArray().apply {
+                    tripExpenses.forEach { e ->
+                        put(JSONObject().apply {
+                            put("id", e.id)
+                            put("journeyId", e.journeyId)
+                            put("nodeId", e.nodeId ?: JSONObject.NULL)
+                            put("category", e.category)
+                            put("amountBdt", e.amountBdt)
+                            put("payerName", e.payerName)
+                            put("note", e.note)
+                            put("spentAt", e.spentAt)
                         })
                     }
                 })
@@ -207,6 +227,7 @@ class LocalBackupService(
             val wordsJson = root.optJSONArray("learnedWords") ?: JSONArray()
             val journeysJson = root.optJSONArray("journeys") ?: JSONArray()
             val journeyNodesJson = root.optJSONArray("journeyNodes") ?: JSONArray()
+            val tripExpensesJson = root.optJSONArray("tripExpenses") ?: JSONArray()
 
             val notebooks = buildList {
                 for (i in 0 until notebooksJson.length()) {
@@ -242,7 +263,8 @@ class LocalBackupService(
                             locationName = if (o.isNull("locationName")) null else o.optString("locationName"),
                             latitude = if (o.isNull("latitude")) null else o.optDouble("latitude"),
                             longitude = if (o.isNull("longitude")) null else o.optDouble("longitude"),
-                            paperStyle = o.optString("paperStyle", "PLAIN")
+                            paperStyle = o.optString("paperStyle", "PLAIN"),
+                            peopleCsv = o.optString("peopleCsv", "")
                         )
                     )
                 }
@@ -283,7 +305,8 @@ class LocalBackupService(
                             locationName = if (o.isNull("locationName")) null else o.optString("locationName"),
                             latitude = if (o.isNull("latitude")) null else o.optDouble("latitude"),
                             longitude = if (o.isNull("longitude")) null else o.optDouble("longitude"),
-                            notebookId = if (o.isNull("notebookId")) null else o.optString("notebookId")
+                            notebookId = if (o.isNull("notebookId")) null else o.optString("notebookId"),
+                            peopleCsv = o.optString("peopleCsv", "")
                         )
                     )
                 }
@@ -362,7 +385,26 @@ class LocalBackupService(
                             audioPath = if (o.isNull("audioPath")) null else o.optString("audioPath"),
                             audioDurationMs = o.optLong("audioDurationMs", 0L),
                             audioWaveformData = o.optString("audioWaveformData", ""),
-                            sortOrder = o.optInt("sortOrder", i)
+                            sortOrder = o.optInt("sortOrder", i),
+                            peopleCsv = o.optString("peopleCsv", "")
+                        )
+                    )
+                }
+            }
+
+            val tripExpenses = buildList {
+                for (i in 0 until tripExpensesJson.length()) {
+                    val o = tripExpensesJson.getJSONObject(i)
+                    add(
+                        TripExpenseEntity(
+                            id = o.getString("id"),
+                            journeyId = o.getString("journeyId"),
+                            nodeId = if (o.isNull("nodeId")) null else o.optString("nodeId"),
+                            category = o.optString("category", "OTHER"),
+                            amountBdt = o.optDouble("amountBdt", 0.0),
+                            payerName = o.optString("payerName", ""),
+                            note = o.optString("note", ""),
+                            spentAt = o.optLong("spentAt", System.currentTimeMillis())
                         )
                     )
                 }
@@ -376,6 +418,7 @@ class LocalBackupService(
             if (words.isNotEmpty()) db.learnedWordDao().upsertAll(words)
             if (journeys.isNotEmpty()) db.journeyDao().upsertAll(journeys)
             if (journeyNodes.isNotEmpty()) db.journeyNodeDao().upsertAll(journeyNodes)
+            if (tripExpenses.isNotEmpty()) db.tripExpenseDao().upsertAll(tripExpenses)
 
             Result.success(
                 BackupImportResult(

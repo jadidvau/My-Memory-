@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MapPinEntity::class,
         LearnedWordEntity::class,
         JourneyEntity::class,
-        JourneyNodeEntity::class
+        JourneyNodeEntity::class,
+        TripExpenseEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class PerfectMemoryDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
     abstract fun learnedWordDao(): LearnedWordDao
     abstract fun journeyDao(): JourneyDao
     abstract fun journeyNodeDao(): JourneyNodeDao
+    abstract fun tripExpenseDao(): TripExpenseDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -82,6 +84,32 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `peopleCsv` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `media_items` ADD COLUMN `peopleCsv` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `journey_nodes` ADD COLUMN `peopleCsv` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_expenses` (
+                        `id` TEXT NOT NULL,
+                        `journeyId` TEXT NOT NULL,
+                        `nodeId` TEXT,
+                        `category` TEXT NOT NULL,
+                        `amountBdt` REAL NOT NULL,
+                        `payerName` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `spentAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`journeyId`) REFERENCES `journeys`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_expenses_journeyId` ON `trip_expenses` (`journeyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_expenses_spentAt` ON `trip_expenses` (`spentAt`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PerfectMemoryDatabase? = null
 
@@ -92,7 +120,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
                     PerfectMemoryDatabase::class.java,
                     "perfect_memory.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
