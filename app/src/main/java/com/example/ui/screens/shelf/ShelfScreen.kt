@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,12 +53,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.Journey
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.HardcoverNotebookCard
 import com.example.ui.components.NewNotebookDialog
+import com.example.ui.screens.journey.CreateEditJourneyDialog
+import com.example.ui.screens.journey.JournalTreeCard
+import com.example.ui.screens.journey.JournalTreeEmptyCard
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.fontForText
@@ -62,6 +71,7 @@ import com.example.ui.theme.fontForText
 @Composable
 fun ShelfScreen(
     notebooks: List<Notebook>,
+    journeys: List<Journey>,
     filteredEntries: List<MemoryEntry>,
     searchQuery: String,
     isDarkTheme: Boolean,
@@ -70,12 +80,23 @@ fun ShelfScreen(
     onOpenNotebook: (String) -> Unit,
     onOpenMemory: (notebookId: String, entryId: String) -> Unit,
     onSaveNotebook: (title: String, subtitle: String, coverHex: String, iconName: String, existingId: String?) -> Unit,
-    onDeleteNotebook: (String) -> Unit
+    onDeleteNotebook: (String) -> Unit,
+    onOpenJourney: (String) -> Unit,
+    onViewJourneyOnMap: (String) -> Unit,
+    onSaveJourney: (title: String, subtitle: String, startLabel: String, destLabel: String, coverHex: String, existingId: String?) -> Unit,
+    onDeleteJourney: (String) -> Unit
 ) {
     val palette = LocalJournalPalette.current
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val s = LocalAppStrings.current
+
+    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Notebooks, 1 = Journal Tree
+    var showCreateNotebookDialog by remember { mutableStateOf(false) }
     var editingNotebook by remember { mutableStateOf<Notebook?>(null) }
     var deletingNotebook by remember { mutableStateOf<Notebook?>(null) }
+
+    var showCreateJourneyDialog by remember { mutableStateOf(false) }
+    var editingJourney by remember { mutableStateOf<Journey?>(null) }
+    var deletingJourney by remember { mutableStateOf<Journey?>(null) }
 
     Column(
         modifier = Modifier
@@ -93,16 +114,20 @@ fun ShelfScreen(
         ) {
             Column {
                 Text(
-                    text = "Perfect Memory",
-                    fontFamily = LoraFontFamily,
-                    fontSize = 28.sp,
+                    text = s.appTitle,
+                    fontFamily = s.uiFont(LoraFontFamily),
+                    fontSize = 27.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = if (notebooks.isEmpty()) "Your private journal shelf"
-                    else "${notebooks.size} ${if (notebooks.size == 1) "notebook" else "notebooks"}",
-                    fontFamily = InterFontFamily,
+                    text = if (selectedSection == 0) {
+                        if (notebooks.isEmpty()) s.shelfTagline
+                        else "${notebooks.size} ${if (notebooks.size == 1) s.notebookCountSingular else s.notebookCountPlural}"
+                    } else {
+                        "${journeys.size} ${s.journalTreeTab}"
+                    },
+                    fontFamily = s.uiFont(InterFontFamily),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -118,96 +143,132 @@ fun ShelfScreen(
                 )
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // Clean segmented switcher: Notebooks | Journal Tree
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.subtleSurface)
+                .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Show search only when user actually has notebooks
-            if (notebooks.isNotEmpty()) {
-                item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchChange,
-                        placeholder = { Text("Search entries, tags, places…", fontSize = 13.sp) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchChange("") }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedBorderColor = palette.accent,
-                            unfocusedBorderColor = palette.hairline
-                        ),
-                        modifier = Modifier
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth()
-                            .testTag("shelf_search_input")
+            listOf(s.notebooksTab to "shelf_tab_notebooks", s.journalTreeTab to "shelf_tab_journal_tree").forEachIndexed { idx, (label, tag) ->
+                val active = selectedSection == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
+                        .border(
+                            width = if (active) 1.dp else 0.dp,
+                            color = if (active) palette.hairline else androidx.compose.ui.graphics.Color.Transparent,
+                            shape = RoundedCornerShape(9.dp)
+                        )
+                        .clickable { selectedSection = idx }
+                        .testTag(tag),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 13.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
+        }
+        HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
-            // Search results
-            item {
-                AnimatedVisibility(visible = searchQuery.isNotBlank()) {
-                    Column(
-                        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (filteredEntries.isEmpty()) {
-                            Text(
-                                text = "No matching entries found.",
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        } else {
-                            filteredEntries.forEach { entry ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
-                                        .clickable { onOpenMemory(entry.notebookId, entry.id) }
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(
-                                            text = DateFormatters.shortDate(entry.createdAt),
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 10.sp,
-                                            color = palette.accent
-                                        )
-                                        Text(
-                                            text = entry.title,
-                                            fontFamily = fontForText(entry.title, LoraFontFamily),
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (entry.previewText.isNotBlank()) {
+        if (selectedSection == 0) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (notebooks.isNotEmpty()) {
+                    item {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchChange,
+                            placeholder = { Text(s.searchPlaceholder, fontFamily = s.uiFont(InterFontFamily), fontSize = 13.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchChange("") }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = s.clear, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.hairline
+                            ),
+                            modifier = Modifier
+                                .widthIn(max = 680.dp)
+                                .fillMaxWidth()
+                                .testTag("shelf_search_input")
+                        )
+                    }
+                }
+
+                item {
+                    AnimatedVisibility(visible = searchQuery.isNotBlank()) {
+                        Column(
+                            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (filteredEntries.isEmpty()) {
+                                Text(
+                                    text = s.noMatchingEntries,
+                                    fontFamily = s.uiFont(InterFontFamily),
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            } else {
+                                filteredEntries.forEach { entry ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                                            .clickable { onOpenMemory(entry.notebookId, entry.id) }
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(DateFormatters.shortDate(entry.createdAt), fontFamily = InterFontFamily, fontSize = 10.sp, color = palette.accent)
                                             Text(
-                                                text = entry.previewText,
-                                                fontFamily = fontForText(entry.previewText, InterFontFamily),
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
+                                                text = entry.title,
+                                                fontFamily = fontForText(entry.title, LoraFontFamily),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            if (entry.previewText.isNotBlank()) {
+                                                Text(
+                                                    text = entry.previewText,
+                                                    fontFamily = fontForText(entry.previewText, InterFontFamily),
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -215,82 +276,115 @@ fun ShelfScreen(
                         }
                     }
                 }
-            }
 
-            if (notebooks.isEmpty()) {
-                // Clean, calm empty state — ONLY the "+ New Notebook" creator card and subtle prompt
-                item {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 420.dp)
-                            .fillMaxWidth()
-                            .padding(top = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        NewNotebookCreatorCard(
-                            onClick = { showCreateDialog = true },
-                            modifier = Modifier.fillMaxWidth(0.56f).testTag("new_notebook_card")
-                        )
+                if (notebooks.isEmpty()) {
+                    item {
                         Column(
+                            modifier = Modifier
+                                .widthIn(max = 420.dp)
+                                .fillMaxWidth()
+                                .padding(top = 48.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            Text(
-                                text = "A quiet shelf",
-                                fontFamily = LoraFontFamily,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onBackground
+                            NewNotebookCreatorCard(
+                                label = s.newNotebook,
+                                onClick = { showCreateNotebookDialog = true },
+                                modifier = Modifier.fillMaxWidth(0.56f).testTag("new_notebook_card")
                             )
-                            Text(
-                                text = "Create your first notebook to begin writing offline.",
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(s.quietShelfTitle, fontFamily = s.uiFont(LoraFontFamily), fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                                Text(s.quietShelfBody, fontFamily = s.uiFont(InterFontFamily), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                } else {
+                    val slots: List<Notebook?> = notebooks + listOf(null)
+                    val rows = slots.chunked(2)
+
+                    items(rows) { pair ->
+                        Row(
+                            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            pair.forEach { nb ->
+                                if (nb != null) {
+                                    HardcoverNotebookCard(
+                                        notebook = nb,
+                                        onClick = { onOpenNotebook(nb.id) },
+                                        onLongClick = { editingNotebook = nb },
+                                        modifier = Modifier.weight(1f).testTag("notebook_card_${nb.id}")
+                                    )
+                                } else {
+                                    NewNotebookCreatorCard(
+                                        label = s.newNotebook,
+                                        onClick = { showCreateNotebookDialog = true },
+                                        modifier = Modifier.weight(1f).testTag("new_notebook_card")
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
-            } else {
-                val slots: List<Notebook?> = notebooks + listOf(null)
-                val rows = slots.chunked(2)
-
-                items(rows) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        pair.forEach { nb ->
-                            if (nb != null) {
-                                HardcoverNotebookCard(
-                                    notebook = nb,
-                                    onClick = { onOpenNotebook(nb.id) },
-                                    onLongClick = { editingNotebook = nb },
-                                    modifier = Modifier.weight(1f).testTag("notebook_card_${nb.id}")
-                                )
-                            } else {
-                                NewNotebookCreatorCard(
-                                    onClick = { showCreateDialog = true },
-                                    modifier = Modifier.weight(1f).testTag("new_notebook_card")
-                                )
+            }
+        } else {
+            // Journal Tree section
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (journeys.isEmpty()) {
+                    item {
+                        JournalTreeEmptyCard(
+                            onCreateJourney = { showCreateJourneyDialog = true },
+                            modifier = Modifier.widthIn(max = 460.dp)
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = { showCreateJourneyDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                modifier = Modifier.height(48.dp).testTag("new_journey_button")
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(s.newJourney, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
-                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
+                    items(journeys, key = { it.id }) { journey ->
+                        JournalTreeCard(
+                            journey = journey,
+                            onOpen = { onOpenJourney(journey.id) },
+                            onViewOnMap = { onViewJourneyOnMap(journey.id) },
+                            onEdit = { editingJourney = journey },
+                            onDelete = { deletingJourney = journey },
+                            modifier = Modifier.widthIn(max = 680.dp)
+                        )
                     }
                 }
             }
         }
     }
 
-    if (showCreateDialog) {
+    if (showCreateNotebookDialog) {
         NewNotebookDialog(
-            onDismiss = { showCreateDialog = false },
+            onDismiss = { showCreateNotebookDialog = false },
             onSave = { title, subtitle, hex, icon ->
                 onSaveNotebook(title, subtitle, hex, icon, null)
-                showCreateDialog = false
+                showCreateNotebookDialog = false
             }
         )
     }
@@ -313,16 +407,49 @@ fun ShelfScreen(
     deletingNotebook?.let { nb ->
         AlertDialog(
             onDismissRequest = { deletingNotebook = null },
-            title = { Text("Delete Notebook?", fontFamily = LoraFontFamily) },
-            text = { Text("Delete \"${nb.title}\" and all entries inside it?", fontFamily = InterFontFamily) },
+            title = { Text(s.deleteNotebookTitle, fontFamily = s.uiFont(LoraFontFamily)) },
+            text = { Text("\"${nb.title}\"", fontFamily = s.uiFont(InterFontFamily)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteNotebook(nb.id)
                     deletingNotebook = null
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(s.delete, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingNotebook = null }) { Text("Cancel") }
+                TextButton(onClick = { deletingNotebook = null }) { Text(s.cancel) }
+            }
+        )
+    }
+
+    if (showCreateJourneyDialog || editingJourney != null) {
+        val current = editingJourney
+        CreateEditJourneyDialog(
+            initialJourney = current,
+            onDismiss = {
+                showCreateJourneyDialog = false
+                editingJourney = null
+            },
+            onSave = { title, subtitle, startLabel, destLabel, coverHex ->
+                onSaveJourney(title, subtitle, startLabel, destLabel, coverHex, current?.id)
+                showCreateJourneyDialog = false
+                editingJourney = null
+            }
+        )
+    }
+
+    deletingJourney?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingJourney = null },
+            title = { Text(s.deleteJourneyTitle, fontFamily = s.uiFont(LoraFontFamily)) },
+            text = { Text(s.deleteJourneyBody, fontFamily = s.uiFont(InterFontFamily)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteJourney(target.id)
+                    deletingJourney = null
+                }) { Text(s.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingJourney = null }) { Text(s.cancel) }
             }
         )
     }
@@ -330,10 +457,12 @@ fun ShelfScreen(
 
 @Composable
 private fun NewNotebookCreatorCard(
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
     Box(
         modifier = modifier
             .height(210.dp)
@@ -347,15 +476,10 @@ private fun NewNotebookCreatorCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Add,
-                contentDescription = "New notebook",
-                tint = palette.accent,
-                modifier = Modifier.size(28.dp)
-            )
+            Icon(Icons.Outlined.Add, contentDescription = label, tint = palette.accent, modifier = Modifier.size(28.dp))
             Text(
-                text = "New Notebook",
-                fontFamily = LoraFontFamily,
+                text = label,
+                fontFamily = s.uiFont(LoraFontFamily),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface

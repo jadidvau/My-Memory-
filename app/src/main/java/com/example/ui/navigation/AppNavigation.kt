@@ -13,6 +13,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,13 +33,16 @@ import com.example.ui.components.EditorialBottomNavBar
 import com.example.ui.components.GitHubUpdateDialog
 import com.example.ui.components.TopTab
 import com.example.ui.screens.editor.MemoryEditorScreen
+import com.example.ui.screens.journey.JourneyDetailScreen
 import com.example.ui.screens.map.TourMapScreen
 import com.example.ui.screens.media.PhotosTimelineScreen
 import com.example.ui.screens.media.VideosTimelineScreen
 import com.example.ui.screens.notebook.NotebookScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.shelf.ShelfScreen
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
+import com.example.ui.theme.stringsFor
 import com.example.ui.viewmodel.MainViewModel
 
 @Composable
@@ -54,6 +58,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val mapPins by viewModel.mapPins.collectAsStateWithLifecycle()
+    val journeys by viewModel.journeys.collectAsStateWithLifecycle()
     val learnedWords by viewModel.learnedWords.collectAsStateWithLifecycle()
     val allTags by viewModel.allTags.collectAsStateWithLifecycle()
     val savedPlaces by viewModel.savedPlaces.collectAsStateWithLifecycle()
@@ -67,6 +72,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val isImportingMedia by viewModel.isImportingMedia.collectAsStateWithLifecycle()
 
     var focusLatLon by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var activeRouteJourneyId by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMessage) {
@@ -76,193 +82,258 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
         }
     }
 
+    val appStrings = remember(settings.language) { stringsFor(settings.language) }
     val entriesWithLocation = remember(allEntries) { allEntries.filter { it.hasLocation } }
     val showBottomBar = currentRoute in TopTab.entries.map { it.route }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = TopTab.SHELF.route,
-            enterTransition = { fadeIn(tween(180)) },
-            exitTransition = { fadeOut(tween(140)) }
-        ) {
-            composable(TopTab.SHELF.route) {
-                ShelfScreen(
-                    notebooks = notebooks,
-                    filteredEntries = filteredEntries,
-                    searchQuery = searchQuery,
-                    isDarkTheme = settings.isDarkTheme,
-                    onToggleTheme = { viewModel.toggleDarkTheme(!settings.isDarkTheme) },
-                    onSearchChange = viewModel::setSearchQuery,
-                    onOpenNotebook = { nbId -> navController.navigate("notebook/$nbId") },
-                    onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
-                    onSaveNotebook = viewModel::saveNotebook,
-                    onDeleteNotebook = viewModel::deleteNotebook
-                )
-            }
+    fun navigateToMapTab() {
+        navController.navigate(TopTab.MAP.route) {
+            popUpTo(TopTab.SHELF.route) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
-            composable(TopTab.PHOTOS.route) {
-                PhotosTimelineScreen(
-                    photos = photos,
-                    notebooks = notebooks,
-                    isImporting = isImportingMedia,
-                    onImportPhotos = { uris -> viewModel.importPhotos(uris) },
-                    onUpdatePhotoMeta = viewModel::updateMediaItemMeta,
-                    onDeletePhoto = viewModel::deleteMediaItem,
-                    onShowMessage = viewModel::showToast
-                )
-            }
-
-            composable(TopTab.VIDEOS.route) {
-                VideosTimelineScreen(
-                    videos = videos,
-                    notebooks = notebooks,
-                    isImporting = isImportingMedia,
-                    onImportVideos = { uris -> viewModel.importVideos(uris) },
-                    onUpdateVideoMeta = viewModel::updateMediaItemMeta,
-                    onDeleteVideo = viewModel::deleteMediaItem
-                )
-            }
-
-            composable(TopTab.MAP.route) {
-                TourMapScreen(
-                    mapPins = mapPins,
-                    entriesWithLocation = entriesWithLocation,
-                    notebooks = notebooks,
-                    focusLatLon = focusLatLon,
-                    onSavePin = viewModel::saveMapPin,
-                    onDeletePin = viewModel::deleteMapPin,
-                    onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
-                    onShowMessage = viewModel::showToast
-                )
-            }
-
-            composable(TopTab.SETTINGS.route) {
-                SettingsScreen(
-                    settings = settings,
-                    currentVersion = viewModel.currentAppVersion,
-                    storageStats = storageStats,
-                    updateCheckState = updateCheckState,
-                    onToggleDarkTheme = viewModel::toggleDarkTheme,
-                    onExportBackup = viewModel::exportBackup,
-                    onImportBackup = viewModel::importBackup,
-                    onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
-                    onCheckForUpdates = { viewModel.checkForUpdates(silent = false) }
-                )
-            }
-
-            composable(
-                route = "notebook/{notebookId}",
-                arguments = listOf(navArgument("notebookId") { type = NavType.StringType })
-            ) { entry ->
-                val nbId = entry.arguments?.getString("notebookId") ?: return@composable
-                val notebook = notebooks.firstOrNull { it.id == nbId }
-                if (notebook != null) {
-                    val nbEntries = remember(allEntries, nbId) { allEntries.filter { it.notebookId == nbId } }
-                    NotebookScreen(
-                        notebook = notebook,
-                        entries = nbEntries,
-                        audioPlayer = viewModel.audioPlayer,
-                        onBack = { navController.popBackStack() },
-                        onEditNotebook = { title, subtitle, hex, icon ->
-                            viewModel.saveNotebook(title, subtitle, hex, icon, existingId = notebook.id)
+    CompositionLocalProvider(LocalAppStrings provides appStrings) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavHost(
+                navController = navController,
+                startDestination = TopTab.SHELF.route,
+                enterTransition = { fadeIn(tween(180)) },
+                exitTransition = { fadeOut(tween(140)) }
+            ) {
+                composable(TopTab.SHELF.route) {
+                    ShelfScreen(
+                        notebooks = notebooks,
+                        journeys = journeys,
+                        filteredEntries = filteredEntries,
+                        searchQuery = searchQuery,
+                        isDarkTheme = settings.isDarkTheme,
+                        onToggleTheme = { viewModel.toggleDarkTheme(!settings.isDarkTheme) },
+                        onSearchChange = viewModel::setSearchQuery,
+                        onOpenNotebook = { nbId -> navController.navigate("notebook/$nbId") },
+                        onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
+                        onSaveNotebook = viewModel::saveNotebook,
+                        onDeleteNotebook = viewModel::deleteNotebook,
+                        onOpenJourney = { jId -> navController.navigate("journey/$jId") },
+                        onViewJourneyOnMap = { jId ->
+                            activeRouteJourneyId = jId
+                            navigateToMapTab()
                         },
-                        onDeleteNotebook = {
-                            viewModel.deleteNotebook(notebook.id)
-                            navController.popBackStack()
+                        onSaveJourney = { title, subtitle, startLabel, destLabel, coverHex, existingId ->
+                            viewModel.saveJourney(title, subtitle, startLabel, destLabel, coverHex, existingId)
                         },
-                        onWriteNewEntry = { navController.navigate("editor/$nbId") },
-                        onEditEntry = { eId -> navController.navigate("editor/$nbId?entryId=$eId") },
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onDeleteEntry = viewModel::deleteMemory,
-                        onOpenOnMap = { lat, lon ->
-                            focusLatLon = lat to lon
-                            navController.navigate(TopTab.MAP.route) {
-                                popUpTo(TopTab.SHELF.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                        onDeleteJourney = viewModel::deleteJourney
+                    )
+                }
+
+                composable(TopTab.PHOTOS.route) {
+                    PhotosTimelineScreen(
+                        photos = photos,
+                        notebooks = notebooks,
+                        isImporting = isImportingMedia,
+                        onImportPhotos = { uris -> viewModel.importPhotos(uris) },
+                        onUpdatePhotoMeta = viewModel::updateMediaItemMeta,
+                        onDeletePhoto = viewModel::deleteMediaItem,
+                        onShowMessage = viewModel::showToast
+                    )
+                }
+
+                composable(TopTab.VIDEOS.route) {
+                    VideosTimelineScreen(
+                        videos = videos,
+                        notebooks = notebooks,
+                        isImporting = isImportingMedia,
+                        onImportVideos = { uris -> viewModel.importVideos(uris) },
+                        onUpdateVideoMeta = viewModel::updateMediaItemMeta,
+                        onDeleteVideo = viewModel::deleteMediaItem
+                    )
+                }
+
+                composable(TopTab.MAP.route) {
+                    TourMapScreen(
+                        mapPins = mapPins,
+                        entriesWithLocation = entriesWithLocation,
+                        notebooks = notebooks,
+                        journeys = journeys,
+                        activeRouteJourneyId = activeRouteJourneyId,
+                        focusLatLon = focusLatLon,
+                        audioRecorder = viewModel.audioRecorder,
+                        onClearFocus = { focusLatLon = null },
+                        onClearJourneyRoute = { activeRouteJourneyId = null },
+                        onSavePin = viewModel::saveMapPin,
+                        onDeletePin = viewModel::deleteMapPin,
+                        onSaveJourney = { title, subtitle, startLabel, destLabel, coverHex, onCreated ->
+                            viewModel.saveJourney(title, subtitle, startLabel, destLabel, coverHex, existingId = null, onSaved = onCreated)
+                        },
+                        onSaveJourneyNode = viewModel::saveJourneyNode,
+                        onCopyMedia = viewModel::copyMediaFileForEditor,
+                        onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
+                        onShowMessage = viewModel::showToast
+                    )
+                }
+
+                composable(TopTab.SETTINGS.route) {
+                    SettingsScreen(
+                        settings = settings,
+                        currentVersion = viewModel.currentAppVersion,
+                        storageStats = storageStats,
+                        updateCheckState = updateCheckState,
+                        onToggleDarkTheme = viewModel::toggleDarkTheme,
+                        onSelectLanguage = viewModel::setLanguage,
+                        onExportBackup = viewModel::exportBackup,
+                        onImportBackup = viewModel::importBackup,
+                        onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                        onCheckForUpdates = { viewModel.checkForUpdates(silent = false) }
+                    )
+                }
+
+                composable(
+                    route = "journey/{journeyId}",
+                    arguments = listOf(navArgument("journeyId") { type = NavType.StringType })
+                ) { entry ->
+                    val jId = entry.arguments?.getString("journeyId") ?: return@composable
+                    val journey = journeys.firstOrNull { it.id == jId }
+                    if (journey != null) {
+                        JourneyDetailScreen(
+                            journey = journey,
+                            audioRecorder = viewModel.audioRecorder,
+                            audioPlayer = viewModel.audioPlayer,
+                            onBack = { navController.popBackStack() },
+                            onEditJourney = { title, subtitle, startLabel, destLabel, coverHex ->
+                                viewModel.saveJourney(title, subtitle, startLabel, destLabel, coverHex, existingId = journey.id)
+                            },
+                            onDeleteJourney = {
+                                if (activeRouteJourneyId == journey.id) activeRouteJourneyId = null
+                                viewModel.deleteJourney(journey.id)
+                                navController.popBackStack()
+                            },
+                            onSaveNode = viewModel::saveJourneyNode,
+                            onDeleteNode = viewModel::deleteJourneyNode,
+                            onReorderNodes = viewModel::reorderJourneyNodes,
+                            onViewRouteOnMap = {
+                                activeRouteJourneyId = journey.id
+                                navigateToMapTab()
+                            },
+                            onFocusCoordOnMap = { lat, lon ->
+                                focusLatLon = lat to lon
+                                navigateToMapTab()
+                            },
+                            onCopyMedia = viewModel::copyMediaFileForEditor,
+                            onShowMessage = viewModel::showToast
+                        )
+                    }
+                }
+
+                composable(
+                    route = "notebook/{notebookId}",
+                    arguments = listOf(navArgument("notebookId") { type = NavType.StringType })
+                ) { entry ->
+                    val nbId = entry.arguments?.getString("notebookId") ?: return@composable
+                    val notebook = notebooks.firstOrNull { it.id == nbId }
+                    if (notebook != null) {
+                        val nbEntries = remember(allEntries, nbId) { allEntries.filter { it.notebookId == nbId } }
+                        NotebookScreen(
+                            notebook = notebook,
+                            entries = nbEntries,
+                            audioPlayer = viewModel.audioPlayer,
+                            onBack = { navController.popBackStack() },
+                            onEditNotebook = { title, subtitle, hex, icon ->
+                                viewModel.saveNotebook(title, subtitle, hex, icon, existingId = notebook.id)
+                            },
+                            onDeleteNotebook = {
+                                viewModel.deleteNotebook(notebook.id)
+                                navController.popBackStack()
+                            },
+                            onWriteNewEntry = { navController.navigate("editor/$nbId") },
+                            onEditEntry = { eId -> navController.navigate("editor/$nbId?entryId=$eId") },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onDeleteEntry = viewModel::deleteMemory,
+                            onOpenOnMap = { lat, lon ->
+                                focusLatLon = lat to lon
+                                navigateToMapTab()
                             }
+                        )
+                    }
+                }
+
+                composable(
+                    route = "editor/{notebookId}?entryId={entryId}",
+                    arguments = listOf(
+                        navArgument("notebookId") { type = NavType.StringType },
+                        navArgument("entryId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { entry ->
+                    val nbId = entry.arguments?.getString("notebookId") ?: return@composable
+                    val editEntryId = entry.arguments?.getString("entryId")
+                    val existingEntry = remember(allEntries, editEntryId) {
+                        if (editEntryId != null) allEntries.firstOrNull { it.id == editEntryId } else null
+                    }
+
+                    MemoryEditorScreen(
+                        notebookId = nbId,
+                        existingEntry = existingEntry,
+                        learnedWords = learnedWords,
+                        savedPlaces = savedPlaces,
+                        savedTags = allTags,
+                        audioRecorder = viewModel.audioRecorder,
+                        audioPlayer = viewModel.audioPlayer,
+                        onCopyMedia = viewModel::copyMediaFileForEditor,
+                        onShowMessage = viewModel::showToast,
+                        onBack = { navController.popBackStack() },
+                        onSave = { saved ->
+                            viewModel.saveMemoryEntry(saved) { navController.popBackStack() }
                         }
                     )
                 }
             }
 
-            composable(
-                route = "editor/{notebookId}?entryId={entryId}",
-                arguments = listOf(
-                    navArgument("notebookId") { type = NavType.StringType },
-                    navArgument("entryId") {
-                        type = NavType.StringType
-                        nullable = true
-                        defaultValue = null
-                    }
+            if (showBottomBar) {
+                EditorialBottomNavBar(
+                    currentRoute = currentRoute,
+                    onSelectTab = { tab ->
+                        if (tab.route != currentRoute) {
+                            navController.navigate(tab.route) {
+                                popUpTo(TopTab.SHELF.route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
-            ) { entry ->
-                val nbId = entry.arguments?.getString("notebookId") ?: return@composable
-                val editEntryId = entry.arguments?.getString("entryId")
-                val existingEntry = remember(allEntries, editEntryId) {
-                    if (editEntryId != null) allEntries.firstOrNull { it.id == editEntryId } else null
-                }
+            }
 
-                MemoryEditorScreen(
-                    notebookId = nbId,
-                    existingEntry = existingEntry,
-                    learnedWords = learnedWords,
-                    savedPlaces = savedPlaces,
-                    savedTags = allTags,
-                    audioRecorder = viewModel.audioRecorder,
-                    audioPlayer = viewModel.audioPlayer,
-                    onCopyMedia = viewModel::copyMediaFileForEditor,
-                    onShowMessage = viewModel::showToast,
-                    onBack = { navController.popBackStack() },
-                    onSave = { saved ->
-                        viewModel.saveMemoryEntry(saved) { navController.popBackStack() }
-                    }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (showBottomBar) 72.dp else 16.dp, start = 16.dp, end = 16.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = palette.accent,
+                    shape = RoundedCornerShape(10.dp)
                 )
             }
         }
 
-        if (showBottomBar) {
-            EditorialBottomNavBar(
-                currentRoute = currentRoute,
-                onSelectTab = { tab ->
-                    if (tab.route != currentRoute) {
-                        navController.navigate(tab.route) {
-                            popUpTo(TopTab.SHELF.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
+        activeUpdatePopup?.let { release ->
+            GitHubUpdateDialog(
+                release = release,
+                currentVersion = viewModel.currentAppVersion,
+                downloadState = downloadState,
+                onDismiss = viewModel::dismissUpdatePopup,
+                onStartDownload = viewModel::startUpdateDownload,
+                onInstallNow = viewModel::installDownloadedUpdate
             )
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (showBottomBar) 72.dp else 16.dp, start = 16.dp, end = 16.dp)
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                containerColor = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                actionColor = palette.accent,
-                shape = RoundedCornerShape(10.dp)
-            )
-        }
-    }
-
-    activeUpdatePopup?.let { release ->
-        GitHubUpdateDialog(
-            release = release,
-            currentVersion = viewModel.currentAppVersion,
-            downloadState = downloadState,
-            onDismiss = viewModel::dismissUpdatePopup,
-            onStartDownload = viewModel::startUpdateDownload,
-            onInstallNow = viewModel::installDownloadedUpdate
-        )
     }
 }

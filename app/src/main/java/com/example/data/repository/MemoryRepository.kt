@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
+import com.example.data.local.JourneyEntity
+import com.example.data.local.JourneyNodeEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.local.MapPinEntity
 import com.example.data.local.MediaBlockEntity
@@ -10,6 +12,9 @@ import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.PerfectMemoryDatabase
 import com.example.data.model.BlockType
+import com.example.data.model.Journey
+import com.example.data.model.JourneyNode
+import com.example.data.model.JourneyNodeRole
 import com.example.data.model.MapPin
 import com.example.data.model.MediaBlock
 import com.example.data.model.MediaItem
@@ -22,6 +27,7 @@ import com.example.data.service.LocationHelper
 import com.example.data.service.MediaImportHelper
 import com.example.data.service.SmartSuggestionEngine
 import com.example.data.service.StorageSyncService
+import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -41,6 +47,8 @@ class MemoryRepository(
     private val mediaItemDao = db.mediaItemDao()
     private val mapPinDao = db.mapPinDao()
     private val wordDao = db.learnedWordDao()
+    private val journeyDao = db.journeyDao()
+    private val journeyNodeDao = db.journeyNodeDao()
 
     val entriesFlow: Flow<List<MemoryEntry>> = combine(
         memoryDao.observeAll(),
@@ -83,6 +91,19 @@ class MemoryRepository(
         .map { list -> list.map { it.toDomain() } }
 
     val learnedWordsFlow: Flow<List<LearnedWordEntity>> = wordDao.observeTopWords()
+
+    val journeysFlow: Flow<List<Journey>> = combine(
+        journeyDao.observeAll(),
+        journeyNodeDao.observeAll()
+    ) { journeys, nodes ->
+        val nodesByJourney = nodes.groupBy { it.journeyId }
+        journeys.map { entity ->
+            val sortedNodes = nodesByJourney[entity.id].orEmpty()
+                .sortedWith(compareBy<JourneyNodeEntity> { it.sortOrder }.thenBy { it.arrivedAt })
+                .map { it.toDomain() }
+            entity.toDomain(sortedNodes)
+        }
+    }
 
     suspend fun saveNotebook(
         title: String,
@@ -310,6 +331,77 @@ class MemoryRepository(
         mapPinDao.deleteById(pinId)
     }
 
+    suspend fun saveJourney(
+        title: String,
+        subtitle: String,
+        startLabel: String,
+        destinationLabel: String,
+        coverHex: String,
+        startedAt: Long = System.currentTimeMillis(),
+        existingId: String? = null
+    ): Journey = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val id = existingId ?: "jrn_${UUID.randomUUID().toString().take(8)}"
+        val existing = existingId?.let { journeyDao.getById(it) }
+        val entity = JourneyEntity(
+            id = id,
+            title = title.trim().ifBlank { "Untitled Journey" },
+            subtitle = subtitle.trim(),
+            startLabel = startLabel.trim(),
+            destinationLabel = destinationLabel.trim(),
+            coverHex = coverHex,
+            startedAt = existing?.startedAt ?: startedAt,
+            endedAt = existing?.endedAt,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now
+        )
+        journeyDao.upsert(entity)
+        val existingNodes = journeyNodeDao.getForJourney(id).map { it.toDomain() }
+        entity.toDomain(existingNodes)
+    }
+
+    suspend fun deleteJourney(journeyId: String) = withContext(Dispatchers.IO) {
+        journeyDao.deleteById(journeyId)
+    }
+
+    suspend fun saveJourneyNode(node: JourneyNode): JourneyNode = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existingCount = journeyNodeDao.countForJourney(node.journeyId)
+        val entity = JourneyNodeEntity(
+            id = node.id.ifBlank { "node_${UUID.randomUUID().toString().take(8)}" },
+            journeyId = node.journeyId,
+            role = node.role.name,
+            title = node.title.trim().ifBlank { node.placeName.ifBlank { "Stop" } },
+            placeName = node.placeName.trim(),
+            latitude = node.latitude,
+            longitude = node.longitude,
+            arrivedAt = node.arrivedAt,
+            departedAt = node.departedAt,
+            notes = node.notes.trim(),
+            moodId = node.moodId,
+            photoPathsJson = encodeStringList(node.photoPaths),
+            videoPathsJson = encodeStringList(node.videoPaths),
+            audioPath = node.audioPath?.takeIf { it.isNotBlank() },
+            audioDurationMs = node.audioDurationMs,
+            audioWaveformData = node.audioWaveformData,
+            sortOrder = if (node.sortOrder >= 0) node.sortOrder else existingCount
+        )
+        journeyNodeDao.upsert(entity)
+        // Touch parent journey updatedAt
+        journeyDao.getById(node.journeyId)?.let { parent ->
+            journeyDao.upsert(parent.copy(updatedAt = now))
+        }
+        entity.toDomain()
+    }
+
+    suspend fun deleteJourneyNode(nodeId: String) = withContext(Dispatchers.IO) {
+        journeyNodeDao.deleteById(nodeId)
+    }
+
+    suspend fun reorderJourneyNodes(orderedIds: List<String>) = withContext(Dispatchers.IO) {
+        journeyNodeDao.reorder(orderedIds)
+    }
+
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> = withContext(Dispatchers.IO) {
         if (isVideo) {
             MediaImportHelper.importVideo(context, uri).map { it.filePath }
@@ -323,6 +415,7 @@ class MemoryRepository(
         val entries = memoryDao.getAll()
         val items = mediaItemDao.getAll()
         val pins = mapPinDao.getAll()
+        val journeys = journeyDao.getAll()
         val dbFile = context.getDatabasePath("perfect_memory.db")
         val mediaDir = File(context.filesDir, "memories_media")
         val mediaBytes = if (mediaDir.exists()) {
@@ -335,6 +428,7 @@ class MemoryRepository(
             photoCount = items.count { it.type == MediaItemType.PHOTO.name },
             videoCount = items.count { it.type == MediaItemType.VIDEO.name },
             pinCount = pins.size,
+            journeyCount = journeys.size,
             dbBytes = dbFile.takeIf { it.exists() }?.length() ?: 0L,
             mediaBytes = mediaBytes
         )
@@ -402,5 +496,64 @@ class MemoryRepository(
             notebookId = notebookId,
             mediaItemId = mediaItemId
         )
+    }
+
+    private fun JourneyEntity.toDomain(nodes: List<JourneyNode>): Journey {
+        return Journey(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            startLabel = startLabel,
+            destinationLabel = destinationLabel,
+            coverHex = coverHex,
+            startedAt = startedAt,
+            endedAt = endedAt,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            nodes = nodes
+        )
+    }
+
+    private fun JourneyNodeEntity.toDomain(): JourneyNode {
+        return JourneyNode(
+            id = id,
+            journeyId = journeyId,
+            role = JourneyNodeRole.fromName(role),
+            title = title,
+            placeName = placeName,
+            latitude = latitude,
+            longitude = longitude,
+            arrivedAt = arrivedAt,
+            departedAt = departedAt,
+            notes = notes,
+            moodId = moodId,
+            photoPaths = decodeStringList(photoPathsJson),
+            videoPaths = decodeStringList(videoPathsJson),
+            audioPath = audioPath,
+            audioDurationMs = audioDurationMs,
+            audioWaveformData = audioWaveformData,
+            sortOrder = sortOrder
+        )
+    }
+
+    private fun encodeStringList(list: List<String>): String {
+        val arr = JSONArray()
+        list.filter { it.isNotBlank() }.forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    private fun decodeStringList(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }

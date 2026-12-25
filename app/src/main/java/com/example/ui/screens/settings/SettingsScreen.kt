@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,11 +49,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
 import com.example.data.model.StorageStats
 import com.example.data.model.UpdateCheckState
 import com.example.ui.components.formatBytes
+import com.example.ui.theme.HindSiliguriFontFamily
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 
@@ -63,12 +67,14 @@ fun SettingsScreen(
     storageStats: StorageStats,
     updateCheckState: UpdateCheckState,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -86,8 +92,8 @@ fun SettingsScreen(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(
-                text = "Settings",
-                fontFamily = LoraFontFamily,
+                text = s.settingsTitle,
+                fontFamily = s.uiFont(LoraFontFamily),
                 fontSize = 28.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -102,10 +108,72 @@ fun SettingsScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                EditorialSectionCard("Appearance", modifier = Modifier.widthIn(max = 680.dp)) {
+                EditorialSectionCard(s.languageSection, modifier = Modifier.widthIn(max = 680.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.subtleSurface)
+                            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val enSelected = settings.language == AppLanguage.ENGLISH
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (enSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                                .border(
+                                    width = if (enSelected) 1.dp else 0.dp,
+                                    color = if (enSelected) palette.accent else Color.Transparent,
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable { onSelectLanguage(AppLanguage.ENGLISH) }
+                                .testTag("lang_english_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "English",
+                                fontFamily = InterFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = if (enSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (enSelected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (!enSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                                .border(
+                                    width = if (!enSelected) 1.dp else 0.dp,
+                                    color = if (!enSelected) palette.accent else Color.Transparent,
+                                    shape = RoundedCornerShape(9.dp)
+                                )
+                                .clickable { onSelectLanguage(AppLanguage.BANGLA) }
+                                .testTag("lang_bangla_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "বাংলা",
+                                fontFamily = HindSiliguriFontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = if (!enSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (!enSelected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                EditorialSectionCard(s.appearanceSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ThemeTile(
-                            title = "Alabaster Light",
+                            title = s.alabasterLight,
                             bg = Color(0xFFF9F7F2),
                             fg = Color(0xFF1C1917),
                             accent = Color(0xFF8C6A3F),
@@ -115,7 +183,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f).testTag("theme_light_card")
                         )
                         ThemeTile(
-                            title = "Obsidian Dark",
+                            title = s.obsidianDark,
                             bg = Color(0xFF0F1115),
                             fg = Color(0xFFF2EFE9),
                             accent = Color(0xFFC5A367),
@@ -129,7 +197,7 @@ fun SettingsScreen(
             }
 
             item {
-                EditorialSectionCard("Local Storage", modifier = Modifier.widthIn(max = 680.dp)) {
+                EditorialSectionCard(s.localStorageSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Text(
                         text = formatBytes(storageStats.totalBytes),
                         fontFamily = LoraFontFamily,
@@ -138,8 +206,8 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${storageStats.notebookCount} notebooks • ${storageStats.entryCount} entries • ${storageStats.photoCount} photos • ${storageStats.videoCount} videos • ${storageStats.pinCount} pins",
-                        fontFamily = InterFontFamily,
+                        text = "${storageStats.notebookCount} ${s.notebooksTab} • ${storageStats.journeyCount} ${s.journalTreeTab} • ${storageStats.photoCount} ${s.navPhotos} • ${storageStats.videoCount} ${s.navVideos} • ${storageStats.pinCount} pins",
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -148,10 +216,10 @@ fun SettingsScreen(
             }
 
             item {
-                EditorialSectionCard("Backup & Restore", modifier = Modifier.widthIn(max = 680.dp)) {
+                EditorialSectionCard(s.backupSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Text(
-                        text = "Export or restore your local journal database, media index, and saved map pins as JSON.",
-                        fontFamily = InterFontFamily,
+                        text = s.backupBody,
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,7 +233,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(s.exportBtn, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -174,27 +242,26 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(17.dp), tint = palette.accent)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import", fontFamily = InterFontFamily, color = palette.accent, fontSize = 13.sp)
+                            Text(s.importBtn, fontFamily = s.uiFont(InterFontFamily), color = palette.accent, fontSize = 13.sp)
                         }
                     }
                 }
             }
 
             item {
-                EditorialSectionCard("Cloud Sync", modifier = Modifier.widthIn(max = 680.dp)) {
+                EditorialSectionCard(s.cloudSyncSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cloud Sync (Coming Soon)", fontFamily = InterFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("All data remains stored strictly on-device via StorageSyncService.", fontFamily = InterFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(s.cloudSyncTitle, fontFamily = s.uiFont(InterFontFamily), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(s.cloudSyncBody, fontFamily = s.uiFont(InterFontFamily), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
 
             item {
-                EditorialSectionCard("GitHub Smart Updates", modifier = Modifier.widthIn(max = 680.dp)) {
-                    // Header row strictly holds version + auto-check toggle so status text never overlaps
+                EditorialSectionCard(s.updatesSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -209,8 +276,8 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Auto-check on launch",
-                                fontFamily = InterFontFamily,
+                                text = s.autoCheckOnLaunch,
+                                fontFamily = s.uiFont(InterFontFamily),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -223,19 +290,18 @@ fun SettingsScreen(
                         )
                     }
 
-                    // Dedicated padded status / error block cleanly below the header row
                     val repoSlug = "${settings.gitHubOwner}/${settings.gitHubRepo}"
                     val (statusText, statusColor) = when (updateCheckState) {
                         UpdateCheckState.Checking ->
-                            "Checking $repoSlug…" to MaterialTheme.colorScheme.onSurfaceVariant
+                            "${s.checkingLabel} $repoSlug…" to MaterialTheme.colorScheme.onSurfaceVariant
                         is UpdateCheckState.UpToDate ->
-                            "Up to date (v${updateCheckState.checkedVersion}) • cached for 6 hours" to palette.positive
+                            "${s.upToDateLabel} (v${updateCheckState.checkedVersion}) • ${s.cachedSixHours}" to palette.positive
                         is UpdateCheckState.UpdateAvailable ->
-                            "New release ${updateCheckState.release.tagName} available" to palette.accent
+                            "${s.updateAvailablePrefix} ${updateCheckState.release.tagName}" to palette.accent
                         is UpdateCheckState.Error ->
                             updateCheckState.message to MaterialTheme.colorScheme.error
                         UpdateCheckState.Idle ->
-                            "Repository: $repoSlug" to MaterialTheme.colorScheme.onSurfaceVariant
+                            "${s.repositoryPrefix} $repoSlug" to MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
                     Column(
@@ -258,7 +324,7 @@ fun SettingsScreen(
                         }
                         Text(
                             text = statusText,
-                            fontFamily = InterFontFamily,
+                            fontFamily = s.uiFont(InterFontFamily),
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             color = statusColor
@@ -277,7 +343,7 @@ fun SettingsScreen(
                             Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(17.dp), tint = palette.accent)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Check for Updates", fontFamily = InterFontFamily, color = palette.accent, fontWeight = FontWeight.Medium)
+                        Text(s.checkForUpdates, fontFamily = s.uiFont(InterFontFamily), color = palette.accent, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -292,6 +358,7 @@ private fun EditorialSectionCard(
     content: @Composable () -> Unit
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -301,11 +368,11 @@ private fun EditorialSectionCard(
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = title.uppercase(),
-                fontFamily = InterFontFamily,
-                fontSize = 10.sp,
+                text = if (s.isBangla) title else title.uppercase(),
+                fontFamily = s.uiFont(InterFontFamily),
+                fontSize = if (s.isBangla) 12.sp else 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.2.sp,
+                letterSpacing = if (s.isBangla) 0.sp else 1.2.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             content()
@@ -325,6 +392,7 @@ private fun ThemeTile(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -335,6 +403,6 @@ private fun ThemeTile(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-        Text(title, fontFamily = InterFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg)
+        Text(title, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg)
     }
 }

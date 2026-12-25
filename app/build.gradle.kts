@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.perfectmemory.jnqkrv"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    val ciVersionCode = (project.findProperty("ciVersionCode") as? String)?.toIntOrNull() ?: 1
+    val ciVersionName = (project.findProperty("ciVersionName") as? String) ?: "1.0.0"
+    versionCode = ciVersionCode
+    versionName = ciVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -129,7 +131,7 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  // implementation(libs.play.services.location)
+  implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

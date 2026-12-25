@@ -67,6 +67,7 @@ import com.example.ui.components.NewNotebookDialog
 import com.example.ui.components.VideoPlayerCard
 import com.example.ui.components.paperTexture
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.fontForText
@@ -86,6 +87,7 @@ fun NotebookScreen(
     onOpenOnMap: (lat: Double, lon: Double) -> Unit
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
     var showEditNotebookDialog by remember { mutableStateOf(false) }
@@ -151,10 +153,10 @@ fun NotebookScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("No entries yet", fontFamily = LoraFontFamily, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                        Text(s.noEntriesYet, fontFamily = s.uiFont(LoraFontFamily), fontSize = 20.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Tap + to write your first entry in ${notebook.title}.",
-                            fontFamily = InterFontFamily,
+                            "${s.writeFirstEntryPrefix} ${notebook.title}",
+                            fontFamily = s.uiFont(InterFontFamily),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

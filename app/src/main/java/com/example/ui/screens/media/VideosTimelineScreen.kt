@@ -63,6 +63,7 @@ import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.formatBytes
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 
@@ -76,6 +77,7 @@ fun VideosTimelineScreen(
     onDeleteVideo: (MediaItem) -> Unit
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
 
     var activeVideo by remember { mutableStateOf<MediaItem?>(null) }
     var editingVideo by remember { mutableStateOf<MediaItem?>(null) }
@@ -106,16 +108,16 @@ fun VideosTimelineScreen(
         ) {
             Column {
                 Text(
-                    text = "Videos",
-                    fontFamily = LoraFontFamily,
+                    text = s.videosTitle,
+                    fontFamily = s.uiFont(LoraFontFamily),
                     fontSize = 28.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 if (videos.isNotEmpty()) {
                     Text(
-                        text = "${videos.size} saved offline",
-                        fontFamily = InterFontFamily,
+                        text = "${videos.size} ${s.savedOffline}",
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -133,7 +135,7 @@ fun VideosTimelineScreen(
             ) {
                 Icon(Icons.Outlined.VideoCall, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Add", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(s.add, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
         }
         HorizontalDivider(thickness = 1.dp, color = palette.hairline)
@@ -162,15 +164,15 @@ fun VideosTimelineScreen(
                         modifier = Modifier.size(40.dp)
                     )
                     Text(
-                        text = "No videos yet",
-                        fontFamily = LoraFontFamily,
+                        text = s.noVideosTitle,
+                        fontFamily = s.uiFont(LoraFontFamily),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Import videos from your device to keep them offline with real thumbnails and smooth ExoPlayer playback.",
-                        fontFamily = InterFontFamily,
+                        text = s.noVideosBody,
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 20.sp
@@ -184,7 +186,7 @@ fun VideosTimelineScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Import Videos", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+                        Text(s.importVideos, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

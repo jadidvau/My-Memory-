@@ -7,9 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.PerfectMemoryApp
 import com.example.data.local.LearnedWordEntity
+import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
 import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
+import com.example.data.model.Journey
+import com.example.data.model.JourneyNode
 import com.example.data.model.MapPin
 import com.example.data.model.MediaItem
 import com.example.data.model.MemoryEntry
@@ -47,6 +50,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mapPins: StateFlow<List<MapPin>> = repo.mapPinsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val journeys: StateFlow<List<Journey>> = repo.journeysFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val learnedWords: StateFlow<List<LearnedWordEntity>> = repo.learnedWordsFlow
@@ -123,6 +129,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleDarkTheme(isDark: Boolean) {
         viewModelScope.launch { prefs.setDarkTheme(isDark) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefs.setLanguage(language) }
     }
 
     fun saveNotebook(title: String, subtitle: String, coverHex: String, iconName: String, existingId: String? = null) {
@@ -230,6 +240,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshStorageStats()
             _toastMessage.value = "Pin removed"
         }
+    }
+
+    // Journal Tree CRUD
+    fun saveJourney(
+        title: String,
+        subtitle: String,
+        startLabel: String,
+        destinationLabel: String,
+        coverHex: String,
+        existingId: String? = null,
+        onSaved: (Journey) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val saved = repo.saveJourney(title, subtitle, startLabel, destinationLabel, coverHex, existingId = existingId)
+            refreshStorageStats()
+            _toastMessage.value = if (existingId == null) "Created \"${saved.title}\"" else "Updated \"${saved.title}\""
+            onSaved(saved)
+        }
+    }
+
+    fun deleteJourney(journeyId: String) {
+        viewModelScope.launch {
+            repo.deleteJourney(journeyId)
+            refreshStorageStats()
+            _toastMessage.value = "Journey deleted"
+        }
+    }
+
+    fun saveJourneyNode(node: JourneyNode) {
+        viewModelScope.launch {
+            repo.saveJourneyNode(node)
+            refreshStorageStats()
+            _toastMessage.value = "Stop saved"
+        }
+    }
+
+    fun deleteJourneyNode(nodeId: String) {
+        viewModelScope.launch {
+            repo.deleteJourneyNode(nodeId)
+            refreshStorageStats()
+            _toastMessage.value = "Stop removed"
+        }
+    }
+
+    fun reorderJourneyNodes(orderedIds: List<String>) {
+        viewModelScope.launch { repo.reorderJourneyNodes(orderedIds) }
     }
 
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> {

@@ -140,12 +140,61 @@ data class MapPin(
     val mediaItemId: String? = null
 )
 
+enum class JourneyNodeRole {
+    START,
+    STOP,
+    DESTINATION;
+
+    companion object {
+        fun fromName(raw: String): JourneyNodeRole {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: STOP
+        }
+    }
+}
+
+data class JourneyNode(
+    val id: String,
+    val journeyId: String,
+    val role: JourneyNodeRole = JourneyNodeRole.STOP,
+    val title: String,
+    val placeName: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val arrivedAt: Long,
+    val departedAt: Long? = null,
+    val notes: String = "",
+    val moodId: String = "calm",
+    val photoPaths: List<String> = emptyList(),
+    val videoPaths: List<String> = emptyList(),
+    val audioPath: String? = null,
+    val audioDurationMs: Long = 0L,
+    val audioWaveformData: String = "",
+    val sortOrder: Int = 0
+) {
+    val hasLocation: Boolean get() = latitude != null && longitude != null
+}
+
+data class Journey(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val startLabel: String = "",
+    val destinationLabel: String = "",
+    val coverHex: String = "#2E4036",
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val nodes: List<JourneyNode> = emptyList()
+)
+
 data class StorageStats(
     val notebookCount: Int = 0,
     val entryCount: Int = 0,
     val photoCount: Int = 0,
     val videoCount: Int = 0,
     val pinCount: Int = 0,
+    val journeyCount: Int = 0,
     val dbBytes: Long = 0L,
     val mediaBytes: Long = 0L
 ) {
@@ -203,8 +252,20 @@ sealed class DownloadProgressState {
     data class Failed(val message: String) : DownloadProgressState()
 }
 
+enum class AppLanguage(val code: String) {
+    ENGLISH("en"),
+    BANGLA("bn");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage {
+            return if (code.equals("bn", ignoreCase = true)) BANGLA else ENGLISH
+        }
+    }
+}
+
 data class AppSettings(
     val isDarkTheme: Boolean = false,
+    val language: AppLanguage = AppLanguage.ENGLISH,
     val gitHubOwner: String = "jadidvau",
     val gitHubRepo: String = "My-Memory-",
     val autoCheckUpdates: Boolean = true,

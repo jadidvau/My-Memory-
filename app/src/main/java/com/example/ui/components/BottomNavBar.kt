@@ -41,20 +41,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 
 enum class TopTab(
     val route: String,
-    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val tag: String
 ) {
-    SHELF("shelf", "Shelf", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "nav_shelf"),
-    PHOTOS("photos", "Photos", Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary, "nav_photos"),
-    VIDEOS("videos", "Videos", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_videos"),
-    MAP("map", "Map", Icons.Rounded.Map, Icons.Outlined.Map, "nav_map"),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
+    SHELF("shelf", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "nav_shelf"),
+    PHOTOS("photos", Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary, "nav_photos"),
+    VIDEOS("videos", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_videos"),
+    MAP("map", Icons.Rounded.Map, Icons.Outlined.Map, "nav_map"),
+    SETTINGS("settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
 }
 
 @Composable
@@ -64,6 +64,7 @@ fun EditorialBottomNavBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
     val haptics = LocalHapticFeedback.current
 
     Column(
@@ -82,6 +83,13 @@ fun EditorialBottomNavBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TopTab.entries.forEach { tab ->
+                val label = when (tab) {
+                    TopTab.SHELF -> s.navShelf
+                    TopTab.PHOTOS -> s.navPhotos
+                    TopTab.VIDEOS -> s.navVideos
+                    TopTab.MAP -> s.navMap
+                    TopTab.SETTINGS -> s.navSettings
+                }
                 val isSelected = currentRoute == tab.route
                 val tint = if (isSelected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -106,15 +114,15 @@ fun EditorialBottomNavBar(
                     ) {
                         Icon(
                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
+                            contentDescription = label,
                             tint = tint,
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = tab.label,
+                            text = label,
                             color = tint,
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = if (s.isBangla) 11.sp else 10.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )

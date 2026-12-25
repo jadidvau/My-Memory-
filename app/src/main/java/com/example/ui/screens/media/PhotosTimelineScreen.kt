@@ -62,6 +62,7 @@ import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoPagerViewer
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 import java.io.File
@@ -78,6 +79,7 @@ fun PhotosTimelineScreen(
 ) {
     val context = LocalContext.current
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
 
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var editingPhoto by remember { mutableStateOf<MediaItem?>(null) }
@@ -138,16 +140,16 @@ fun PhotosTimelineScreen(
         ) {
             Column {
                 Text(
-                    text = "Photos",
-                    fontFamily = LoraFontFamily,
+                    text = s.photosTitle,
+                    fontFamily = s.uiFont(LoraFontFamily),
                     fontSize = 28.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 if (photos.isNotEmpty()) {
                     Text(
-                        text = "${photos.size} saved offline",
-                        fontFamily = InterFontFamily,
+                        text = "${photos.size} ${s.savedOffline}",
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -173,7 +175,7 @@ fun PhotosTimelineScreen(
                 ) {
                     Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(s.add, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
         }
@@ -203,15 +205,15 @@ fun PhotosTimelineScreen(
                         modifier = Modifier.size(40.dp)
                     )
                     Text(
-                        text = "No photos yet",
-                        fontFamily = LoraFontFamily,
+                        text = s.noPhotosTitle,
+                        fontFamily = s.uiFont(LoraFontFamily),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Add photos from your device to store them privately on your chronological timeline.",
-                        fontFamily = InterFontFamily,
+                        text = s.noPhotosBody,
+                        fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 20.sp
@@ -225,7 +227,7 @@ fun PhotosTimelineScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Import Photos", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+                        Text(s.importPhotos, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

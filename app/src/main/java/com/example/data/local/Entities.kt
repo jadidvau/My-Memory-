@@ -103,3 +103,49 @@ data class LearnedWordEntity(
     val frequency: Int,
     val lastUsedAt: Long
 )
+
+@Entity(tableName = "journeys", indices = [Index("updatedAt")])
+data class JourneyEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val subtitle: String,
+    val startLabel: String,
+    val destinationLabel: String,
+    val coverHex: String,
+    val startedAt: Long,
+    val endedAt: Long?,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "journey_nodes",
+    foreignKeys = [
+        ForeignKey(
+            entity = JourneyEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["journeyId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("journeyId"), Index("sortOrder")]
+)
+data class JourneyNodeEntity(
+    @PrimaryKey val id: String,
+    val journeyId: String,
+    val role: String, // "START", "STOP", "DESTINATION"
+    val title: String,
+    val placeName: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val arrivedAt: Long,
+    val departedAt: Long?,
+    val notes: String,
+    val moodId: String,
+    val photoPathsJson: String,
+    val videoPathsJson: String,
+    val audioPath: String?,
+    val audioDurationMs: Long,
+    val audioWaveformData: String,
+    val sortOrder: Int
+)

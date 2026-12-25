@@ -135,3 +135,58 @@ interface LearnedWordDao {
     @Query("SELECT * FROM learned_words ORDER BY frequency DESC, lastUsedAt DESC")
     suspend fun getAll(): List<LearnedWordEntity>
 }
+
+@Dao
+interface JourneyDao {
+    @Query("SELECT * FROM journeys ORDER BY updatedAt DESC, createdAt DESC")
+    fun observeAll(): Flow<List<JourneyEntity>>
+
+    @Query("SELECT * FROM journeys ORDER BY updatedAt DESC, createdAt DESC")
+    suspend fun getAll(): List<JourneyEntity>
+
+    @Query("SELECT * FROM journeys WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): JourneyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(journey: JourneyEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(journeys: List<JourneyEntity>)
+
+    @Query("DELETE FROM journeys WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface JourneyNodeDao {
+    @Query("SELECT * FROM journey_nodes ORDER BY sortOrder ASC, arrivedAt ASC")
+    fun observeAll(): Flow<List<JourneyNodeEntity>>
+
+    @Query("SELECT * FROM journey_nodes WHERE journeyId = :journeyId ORDER BY sortOrder ASC, arrivedAt ASC")
+    suspend fun getForJourney(journeyId: String): List<JourneyNodeEntity>
+
+    @Query("SELECT * FROM journey_nodes ORDER BY sortOrder ASC, arrivedAt ASC")
+    suspend fun getAll(): List<JourneyNodeEntity>
+
+    @Query("SELECT COUNT(*) FROM journey_nodes WHERE journeyId = :journeyId")
+    suspend fun countForJourney(journeyId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(node: JourneyNodeEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(nodes: List<JourneyNodeEntity>)
+
+    @Query("DELETE FROM journey_nodes WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("UPDATE journey_nodes SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateSortOrder(id: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun reorder(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { idx, id ->
+            updateSortOrder(id, idx)
+        }
+    }
+}

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
 import com.example.data.service.CachedGitHubRelease
 import com.example.data.service.GitHubReleaseCache
@@ -21,6 +22,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 class PreferencesManager(private val context: Context) : GitHubReleaseCache {
     private object Keys {
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val GITHUB_OWNER = stringPreferencesKey("github_owner")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -42,6 +44,7 @@ class PreferencesManager(private val context: Context) : GitHubReleaseCache {
         }
         AppSettings(
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: false,
+            language = AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE]),
             gitHubOwner = rawOwner?.ifBlank { GitHubUpdateService.DEFAULT_OWNER }
                 ?: GitHubUpdateService.DEFAULT_OWNER,
             gitHubRepo = normalizedRepo,
@@ -52,6 +55,10 @@ class PreferencesManager(private val context: Context) : GitHubReleaseCache {
 
     suspend fun setDarkTheme(isDark: Boolean) {
         context.dataStore.edit { it[Keys.IS_DARK_THEME] = isDark }
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.code }
     }
 
     suspend fun setGitHubRepository(owner: String, repo: String) {
