@@ -1,0 +1,6 @@
+{
+  "name": "Perfect Memory",
+  "description": "A tactile, offline-first personal journal for University Life and Tour memories with Bangla, English, and Banglish smart suggestions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
