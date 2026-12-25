@@ -13,29 +13,17 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.TimeUnit
-
-data class CachedGitHubRelease(
-    val repoKey: String,
-    val jsonBody: String,
-    val etag: String?,
-    val timestampMs: Long
-)
 
 data class ReleaseCheckResult(
     val release: GitHubReleaseInfo?,
     val hasNewerVersion: Boolean,
-    val fromCache: Boolean,
     val checkedAtMs: Long
 )
-
-interface GitHubReleaseCache {
-    suspend fun getCachedRelease(repoKey: String): CachedGitHubRelease?
-    suspend fun saveCachedRelease(cache: CachedGitHubRelease)
-}
 
 interface ApkInstallerHook {
     fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): Result<String>
@@ -77,207 +65,142 @@ class DefaultApkInstallerHook : ApkInstallerHook {
 
 class GitHubUpdateService(
     private val installerHook: ApkInstallerHook = DefaultApkInstallerHook(),
-    private val releaseCache: GitHubReleaseCache? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 ) {
+    /**
+     * Checks the latest GitHub release using ONLY the normal GitHub web URL redirect
+     * (never touches api.github.com, so it has zero API rate limit).
+     */
     suspend fun checkLatestRelease(
         owner: String,
         repo: String,
-        currentVersion: String,
-        forceRefresh: Boolean = false
+        currentVersion: String
     ): Result<ReleaseCheckResult> = withContext(Dispatchers.IO) {
         val cleanOwner = owner.trim().ifBlank { DEFAULT_OWNER }
         val cleanRepo = repo.trim().ifBlank { DEFAULT_REPO }
-        val cacheKey = "$cleanOwner/$cleanRepo"
         val now = clock()
-        val cached = releaseCache?.getCachedRelease(cacheKey)
+        val latestUrl = "https://github.com/$cleanOwner/$cleanRepo/releases/latest"
 
-        // Return cached response for 6 hours to avoid hitting GitHub API rate limits
-        if (!forceRefresh && cached != null && (now - cached.timestampMs) in 0L until CACHE_TTL_MS) {
-            return@withContext parseCachedBody(
-                jsonBody = cached.jsonBody,
-                cleanOwner = cleanOwner,
-                cleanRepo = cleanRepo,
-                currentVersion = currentVersion,
-                fromCache = true,
-                checkedAtMs = cached.timestampMs
-            )
-        }
-
-        val url = "https://api.github.com/repos/$cleanOwner/$cleanRepo/releases/latest"
-        val userAgent = buildUserAgent(currentVersion, cleanOwner, cleanRepo)
         try {
-            val requestBuilder = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
-                .header("User-Agent", userAgent)
-
-            if (cached != null && !cached.etag.isNullOrBlank()) {
-                requestBuilder.header("If-None-Match", cached.etag)
+            var response = requestRedirectLocation(latestUrl, method = "HEAD")
+            // Some networks or proxies reject HEAD with 405/501; fall back to lightweight GET without redirects.
+            if (response.code == HttpURLConnection.HTTP_BAD_METHOD || response.code == HttpURLConnection.HTTP_NOT_IMPLEMENTED) {
+                response = requestRedirectLocation(latestUrl, method = "GET")
             }
 
-            client.newCall(requestBuilder.build()).execute().use { response ->
-                // HTTP 304 Not Modified reuses cached body and does not consume rate-limit quota
-                if (response.code == 304 && cached != null) {
-                    val refreshed = cached.copy(timestampMs = now)
-                    releaseCache?.saveCachedRelease(refreshed)
-                    return@withContext parseCachedBody(
-                        jsonBody = cached.jsonBody,
-                        cleanOwner = cleanOwner,
-                        cleanRepo = cleanRepo,
-                        currentVersion = currentVersion,
-                        fromCache = true,
+            if (response.code == HttpURLConnection.HTTP_NOT_FOUND) {
+                return@withContext Result.success(
+                    ReleaseCheckResult(
+                        release = null,
+                        hasNewerVersion = false,
                         checkedAtMs = now
                     )
-                }
+                )
+            }
 
-                if (response.code == 404) {
-                    releaseCache?.saveCachedRelease(
-                        CachedGitHubRelease(
-                            repoKey = cacheKey,
-                            jsonBody = NO_RELEASE_SENTINEL,
-                            etag = response.header("ETag"),
-                            timestampMs = now
-                        )
-                    )
-                    return@withContext Result.success(
+            val location = response.location
+            if (location.isNullOrBlank()) {
+                return@withContext if (response.code in 200..299 || response.code in 300..399) {
+                    Result.success(
                         ReleaseCheckResult(
                             release = null,
                             hasNewerVersion = false,
-                            fromCache = false,
                             checkedAtMs = now
                         )
                     )
+                } else {
+                    Result.failure(IllegalStateException("Unable to check releases (HTTP ${response.code})."))
                 }
+            }
 
-                if (!response.isSuccessful) {
-                    val reason = when (response.code) {
-                        403, 429 -> "GitHub API rate limit reached."
-                        else -> "HTTP ${response.code}"
-                    }
-                    return@withContext Result.failure(IllegalStateException(reason))
-                }
-
-                val body = response.body?.string() ?: return@withContext Result.failure(
-                    IllegalStateException("Empty response from GitHub.")
-                )
-                val parsed = parseReleaseJson(body, cleanOwner, cleanRepo)
-                releaseCache?.saveCachedRelease(
-                    CachedGitHubRelease(
-                        repoKey = cacheKey,
-                        jsonBody = body,
-                        etag = response.header("ETag"),
-                        timestampMs = now
-                    )
-                )
-                val hasNewer = isNewerSemanticVersion(parsed.versionClean, normalizeVersion(currentVersion))
-                Result.success(
+            val tagName = extractTagFromLocation(location)
+                ?: return@withContext Result.success(
                     ReleaseCheckResult(
-                        release = parsed,
-                        hasNewerVersion = hasNewer,
-                        fromCache = false,
+                        release = null,
+                        hasNewerVersion = false,
                         checkedAtMs = now
                     )
                 )
-            }
+
+            val versionClean = normalizeVersion(tagName)
+            val hasNewer = isNewerSemanticVersion(versionClean, normalizeVersion(currentVersion))
+            val release = GitHubReleaseInfo(
+                tagName = tagName,
+                versionClean = versionClean,
+                releaseTitle = "Perfect Memory $tagName",
+                changelog = "A new version ($tagName) is ready on GitHub Releases.\n\nTap \"Update Now\" to download and install $APK_FILE_NAME directly inside the app.",
+                publishedAt = "",
+                htmlUrl = buildReleasePageUrl(cleanOwner, cleanRepo, tagName),
+                apkDownloadUrl = buildDirectApkUrl(cleanOwner, cleanRepo, tagName),
+                apkAssetName = APK_FILE_NAME,
+                apkSizeBytes = 0L
+            )
+
+            Result.success(
+                ReleaseCheckResult(
+                    release = release,
+                    hasNewerVersion = hasNewer,
+                    checkedAtMs = now
+                )
+            )
         } catch (_: Exception) {
             Result.failure(IllegalStateException("Offline or unable to reach GitHub."))
         }
     }
 
-    private fun parseCachedBody(
-        jsonBody: String,
-        cleanOwner: String,
-        cleanRepo: String,
-        currentVersion: String,
-        fromCache: Boolean,
-        checkedAtMs: Long
-    ): Result<ReleaseCheckResult> {
-        if (jsonBody == NO_RELEASE_SENTINEL) {
-            return Result.success(
-                ReleaseCheckResult(
-                    release = null,
-                    hasNewerVersion = false,
-                    fromCache = fromCache,
-                    checkedAtMs = checkedAtMs
-                )
-            )
+    private data class RedirectResponse(val code: Int, val location: String?)
+
+    private fun requestRedirectLocation(urlString: String, method: String): RedirectResponse {
+        val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "*/*")
         }
         return try {
-            val release = parseReleaseJson(jsonBody, cleanOwner, cleanRepo)
-            val hasNewer = isNewerSemanticVersion(release.versionClean, normalizeVersion(currentVersion))
-            Result.success(
-                ReleaseCheckResult(
-                    release = release,
-                    hasNewerVersion = hasNewer,
-                    fromCache = fromCache,
-                    checkedAtMs = checkedAtMs
-                )
-            )
-        } catch (_: Exception) {
-            Result.failure(IllegalStateException("Cached release data is invalid."))
+            val code = connection.responseCode
+            val location = connection.getHeaderField("Location")
+                ?: connection.headerFields.entries
+                    .firstOrNull { it.key.equals("location", ignoreCase = true) }
+                    ?.value
+                    ?.firstOrNull()
+            RedirectResponse(code = code, location = location)
+        } finally {
+            connection.disconnect()
         }
-    }
-
-    private fun parseReleaseJson(body: String, cleanOwner: String, cleanRepo: String): GitHubReleaseInfo {
-        val json = JSONObject(body)
-        val tagName = json.optString("tag_name", "v0.0.0")
-        val versionClean = normalizeVersion(tagName)
-        val name = json.optString("name").ifBlank { "Release $tagName" }
-        val notes = json.optString("body").ifBlank { "Maintenance update." }
-        val publishedAt = json.optString("published_at", "").take(10)
-        val htmlUrl = json.optString("html_url", "https://github.com/$cleanOwner/$cleanRepo/releases")
-
-        var apkUrl: String? = null
-        var apkName: String? = null
-        var apkSize = 0L
-        val assets = json.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                val aName = asset.optString("name", "")
-                if (aName.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url", null)
-                    apkName = aName
-                    apkSize = asset.optLong("size", 0L)
-                    break
-                }
-            }
-        }
-
-        return GitHubReleaseInfo(
-            tagName = tagName,
-            versionClean = versionClean,
-            releaseTitle = name,
-            changelog = notes,
-            publishedAt = publishedAt,
-            htmlUrl = htmlUrl,
-            apkDownloadUrl = apkUrl,
-            apkAssetName = apkName,
-            apkSizeBytes = apkSize
-        )
     }
 
     fun downloadReleaseApk(
         context: Context,
-        release: GitHubReleaseInfo,
-        currentVersion: String = release.versionClean
+        release: GitHubReleaseInfo
     ): Flow<DownloadProgressState> = flow {
         val url = release.apkDownloadUrl
-        if (url.isNullOrBlank()) {
-            emit(DownloadProgressState.Failed("No .apk asset attached to ${release.tagName}."))
+        if (url.isNullOrBlank() || !url.startsWith("https://github.com/")) {
+            emit(DownloadProgressState.Failed("Invalid APK download URL for ${release.tagName}."))
             return@flow
         }
 
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val fileName = (release.apkAssetName ?: APK_FILE_NAME)
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val destFile = File(updatesDir, fileName)
+        val tempFile = File(updatesDir, "$fileName.part")
+
         try {
+            if (tempFile.exists()) tempFile.delete()
+
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", buildUserAgent(currentVersion, DEFAULT_OWNER, DEFAULT_REPO))
+                .header("User-Agent", USER_AGENT)
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -290,13 +213,9 @@ class GitHubUpdateService(
                     return@flow
                 }
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
-                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val fileName = release.apkAssetName?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    ?: "$DEFAULT_REPO-${release.versionClean}.apk"
-                val destFile = File(updatesDir, fileName)
 
                 body.byteStream().use { input ->
-                    FileOutputStream(destFile).use { output ->
+                    FileOutputStream(tempFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         var read: Int
                         var totalRead = 0L
@@ -305,11 +224,13 @@ class GitHubUpdateService(
                             output.write(buffer, 0, read)
                             totalRead += read
                             val now = System.currentTimeMillis()
-                            if (now - lastEmit > 80L || totalRead == totalBytes) {
+                            if (now - lastEmit > 80L || (totalBytes > 0L && totalRead == totalBytes)) {
                                 lastEmit = now
                                 val fraction = if (totalBytes > 0L) {
                                     (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                } else 0f
+                                } else {
+                                    0f
+                                }
                                 emit(
                                     DownloadProgressState.Downloading(
                                         bytesDownloaded = totalRead,
@@ -319,18 +240,26 @@ class GitHubUpdateService(
                                 )
                             }
                         }
+                        output.flush()
                     }
+                }
+
+                if (destFile.exists()) destFile.delete()
+                if (!tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
                 }
 
                 emit(
                     DownloadProgressState.ReadyToInstall(
                         filePath = destFile.absolutePath,
                         fileName = destFile.name,
-                        message = "Downloaded ${destFile.name}. Ready to install."
+                        message = "Downloaded ${destFile.name}. Launching installer…"
                     )
                 )
             }
         } catch (e: Exception) {
+            if (tempFile.exists()) tempFile.delete()
             emit(DownloadProgressState.Failed("Download interrupted: ${e.localizedMessage ?: "Network error"}"))
         }
     }.flowOn(Dispatchers.IO)
@@ -343,12 +272,28 @@ class GitHubUpdateService(
     companion object {
         const val DEFAULT_OWNER = "jadidvau"
         const val DEFAULT_REPO = "My-Memory-"
-        const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
-        private const val GITHUB_API_VERSION = "2022-11-28"
-        private const val NO_RELEASE_SENTINEL = "__NO_PUBLISHED_RELEASE__"
+        const val USER_AGENT = "PerfectMemory-Android"
+        const val APK_FILE_NAME = "app-debug.apk"
 
-        fun buildUserAgent(version: String, owner: String, repo: String): String {
-            return "PerfectMemory-Android/$version (+https://github.com/$owner/$repo)"
+        fun extractTagFromLocation(location: String): String? {
+            val marker = "/tag/"
+            val idx = location.indexOf(marker)
+            if (idx == -1) return null
+            val rawTag = location.substring(idx + marker.length)
+                .substringBefore("?")
+                .substringBefore("#")
+                .substringBefore("/")
+                .trim()
+            if (rawTag.isEmpty()) return null
+            return runCatching { Uri.decode(rawTag) }.getOrDefault(rawTag).ifBlank { null }
+        }
+
+        fun buildReleasePageUrl(owner: String, repo: String, tagName: String): String {
+            return "https://github.com/$owner/$repo/releases/tag/$tagName"
+        }
+
+        fun buildDirectApkUrl(owner: String, repo: String, tagName: String): String {
+            return "https://github.com/$owner/$repo/releases/download/$tagName/$APK_FILE_NAME"
         }
 
         fun normalizeVersion(raw: String): String {

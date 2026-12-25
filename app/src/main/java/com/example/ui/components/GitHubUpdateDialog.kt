@@ -77,7 +77,11 @@ fun GitHubUpdateDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Current v$currentVersion • ${release.publishedAt}",
+                        text = if (release.publishedAt.isNotBlank()) {
+                            "Current v$currentVersion • ${release.publishedAt}"
+                        } else {
+                            "Current v$currentVersion • Direct GitHub Release"
+                        },
                         fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -105,20 +109,35 @@ fun GitHubUpdateDialog(
 
                 when (downloadState) {
                     is DownloadProgressState.Downloading -> {
+                        val hasKnownTotal = downloadState.totalBytes > 0L
                         val pct = (downloadState.progressFraction * 100f).toInt().coerceIn(0, 100)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Downloading APK…", fontFamily = InterFontFamily, fontSize = 12.sp)
-                                Text("$pct%", fontFamily = InterFontFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                                if (hasKnownTotal) {
+                                    Text("$pct%", fontFamily = InterFontFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                                }
                             }
-                            LinearProgressIndicator(
-                                progress = { downloadState.progressFraction },
-                                color = palette.accent,
-                                trackColor = palette.accentSoft,
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                            )
+                            if (hasKnownTotal) {
+                                LinearProgressIndicator(
+                                    progress = { downloadState.progressFraction },
+                                    color = palette.accent,
+                                    trackColor = palette.accentSoft,
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = palette.accent,
+                                    trackColor = palette.accentSoft,
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                )
+                            }
                             Text(
-                                text = "${formatBytes(downloadState.bytesDownloaded)} / ${formatBytes(downloadState.totalBytes)}",
+                                text = if (hasKnownTotal) {
+                                    "${formatBytes(downloadState.bytesDownloaded)} / ${formatBytes(downloadState.totalBytes)}"
+                                } else {
+                                    formatBytes(downloadState.bytesDownloaded)
+                                },
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

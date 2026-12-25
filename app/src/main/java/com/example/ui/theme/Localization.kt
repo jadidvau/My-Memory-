@@ -138,7 +138,6 @@ data class AppStrings(
     val checkForUpdates: String,
     val checkingLabel: String,
     val upToDateLabel: String,
-    val cachedSixHours: String,
     val updateAvailablePrefix: String,
     val repositoryPrefix: String
 ) {
@@ -271,7 +270,6 @@ val EnglishStrings = AppStrings(
     checkForUpdates = "Check for Updates",
     checkingLabel = "Checking",
     upToDateLabel = "Up to date",
-    cachedSixHours = "cached for 6 hours",
     updateAvailablePrefix = "New release",
     repositoryPrefix = "Repository:"
 )
@@ -400,7 +398,6 @@ val BanglaStrings = AppStrings(
     checkForUpdates = "আপডেট যাচাই করুন",
     checkingLabel = "যাচাই হচ্ছে",
     upToDateLabel = "সর্বশেষ সংস্করণ",
-    cachedSixHours = "৬ ঘণ্টা ক্যাশড",
     updateAvailablePrefix = "নতুন রিলিজ",
     repositoryPrefix = "রিপোজিটরি:"
 )

@@ -295,7 +295,7 @@ fun SettingsScreen(
                         UpdateCheckState.Checking ->
                             "${s.checkingLabel} $repoSlug…" to MaterialTheme.colorScheme.onSurfaceVariant
                         is UpdateCheckState.UpToDate ->
-                            "${s.upToDateLabel} (v${updateCheckState.checkedVersion}) • ${s.cachedSixHours}" to palette.positive
+                            "${s.upToDateLabel} (v${updateCheckState.checkedVersion})" to palette.positive
                         is UpdateCheckState.UpdateAvailable ->
                             "${s.updateAvailablePrefix} ${updateCheckState.release.tagName}" to palette.accent
                         is UpdateCheckState.Error ->

@@ -327,21 +327,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(silent: Boolean = false, forceRefresh: Boolean = false) {
+    fun checkForUpdates(silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _updateCheckState.value = UpdateCheckState.Checking
             val s = prefs.settingsFlow.first()
             val result = updateService.checkLatestRelease(
                 owner = s.gitHubOwner,
                 repo = s.gitHubRepo,
-                currentVersion = currentAppVersion,
-                forceRefresh = forceRefresh
+                currentVersion = currentAppVersion
             )
 
             result.onSuccess { check ->
-                if (!check.fromCache) {
-                    prefs.setLastUpdateCheck(check.checkedAtMs)
-                }
+                prefs.setLastUpdateCheck(check.checkedAtMs)
                 val release = check.release
                 if (release != null && check.hasNewerVersion) {
                     _updateCheckState.value = UpdateCheckState.UpdateAvailable(release)
@@ -350,11 +347,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     _updateCheckState.value = UpdateCheckState.UpToDate(currentAppVersion, check.checkedAtMs)
                     if (!silent) {
-                        _toastMessage.value = if (check.fromCache) {
-                            "Up to date (v$currentAppVersion, cached)"
-                        } else {
-                            "Up to date (v$currentAppVersion)"
-                        }
+                        _toastMessage.value = "Up to date (v$currentAppVersion)"
                     }
                 }
             }.onFailure { err ->
@@ -379,8 +372,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startUpdateDownload() {
         val release = _activeUpdatePopup.value ?: return
         viewModelScope.launch {
-            updateService.downloadReleaseApk(getApplication(), release, currentAppVersion).collect { progress ->
+            updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
                 _downloadState.value = progress
+                if (progress is DownloadProgressState.ReadyToInstall) {
+                    installDownloadedUpdate(progress.filePath)
+                }
             }
         }
     }
