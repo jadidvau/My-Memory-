@@ -71,7 +71,6 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
     val updateCheckState by viewModel.updateCheckState.collectAsStateWithLifecycle()
     val activeUpdatePopup by viewModel.activeUpdatePopup.collectAsStateWithLifecycle()
-    val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val isImportingMedia by viewModel.isImportingMedia.collectAsStateWithLifecycle()
 
@@ -373,11 +372,9 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
             GitHubUpdateDialog(
                 release = release,
                 currentVersion = viewModel.currentAppVersion,
-                downloadState = downloadState,
                 onDismiss = viewModel::dismissUpdatePopup,
-                onStartDownload = viewModel::startUpdateDownload,
-                onInstallNow = viewModel::installDownloadedUpdate,
-                onOpenInBrowser = viewModel::openUpdateInBrowser
+                onUpdateNow = viewModel::openUpdateDownload,
+                onViewReleaseNotes = viewModel::openReleaseNotes
             )
         }
     }

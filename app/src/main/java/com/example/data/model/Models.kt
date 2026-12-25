@@ -268,21 +268,6 @@ sealed class UpdateCheckState {
     data class Error(val message: String) : UpdateCheckState()
 }
 
-sealed class DownloadProgressState {
-    data object Idle : DownloadProgressState()
-    data class Downloading(
-        val bytesDownloaded: Long,
-        val totalBytes: Long,
-        val progressFraction: Float
-    ) : DownloadProgressState()
-    data class ReadyToInstall(
-        val filePath: String,
-        val fileName: String,
-        val message: String
-    ) : DownloadProgressState()
-    data class Failed(val message: String) : DownloadProgressState()
-}
-
 enum class AppLanguage(val code: String) {
     ENGLISH("en"),
     BANGLA("bn");

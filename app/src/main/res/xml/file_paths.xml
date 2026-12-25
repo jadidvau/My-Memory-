@@ -7,9 +7,6 @@
         name="camera_captures"
         path="camera_captures/" />
     <cache-path
-        name="updates"
-        path="updates/" />
-    <cache-path
         name="pdf_exports"
         path="pdf_exports/" />
 </paths>

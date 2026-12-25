@@ -3,7 +3,6 @@ package com.example.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import com.example.data.service.InstallLaunchResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -11,7 +10,6 @@ import com.example.PerfectMemoryApp
 import com.example.data.local.LearnedWordEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
-import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
@@ -23,7 +21,6 @@ import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
 import com.example.data.service.PdfBookExporter
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,10 +74,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _activeUpdatePopup = MutableStateFlow<GitHubReleaseInfo?>(null)
     val activeUpdatePopup: StateFlow<GitHubReleaseInfo?> = _activeUpdatePopup.asStateFlow()
-
-    private val _downloadState = MutableStateFlow<DownloadProgressState>(DownloadProgressState.Idle)
-    val downloadState: StateFlow<DownloadProgressState> = _downloadState.asStateFlow()
-    private var activeDownloadJob: Job? = null
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -433,7 +426,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (release != null && check.hasNewerVersion) {
                     _updateCheckState.value = UpdateCheckState.UpdateAvailable(release)
                     _activeUpdatePopup.value = release
-                    _downloadState.value = DownloadProgressState.Idle
                 } else {
                     _updateCheckState.value = UpdateCheckState.UpToDate(currentAppVersion, check.checkedAtMs)
                     if (!silent) {
@@ -454,82 +446,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdatePopup() {
         _activeUpdatePopup.value = null
-        if (activeDownloadJob?.isActive != true && _downloadState.value is DownloadProgressState.Downloading) {
-            _downloadState.value = DownloadProgressState.Idle
-        }
     }
 
-    fun startUpdateDownload() {
+    fun openUpdateDownload(context: Context) {
         val release = _activeUpdatePopup.value ?: return
-        if (activeDownloadJob?.isActive == true || _downloadState.value is DownloadProgressState.Downloading) {
-            return
-        }
-        _downloadState.value = DownloadProgressState.Downloading(
-            bytesDownloaded = 0L,
-            totalBytes = release.apkSizeBytes,
-            progressFraction = 0f
-        )
-        activeDownloadJob = viewModelScope.launch {
-            try {
-                updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
-                    _downloadState.value = progress
-                }
-            } finally {
-                activeDownloadJob = null
-            }
-        }
+        _activeUpdatePopup.value = null
+        updateService.openApkDownload(context, release)
+            .onFailure { _toastMessage.value = it.message ?: "Unable to open browser" }
     }
 
-    fun installDownloadedUpdate(context: Context, filePath: String?) {
+    fun openReleaseNotes(context: Context) {
         val release = _activeUpdatePopup.value ?: return
-        val currentState = _downloadState.value
-        val fileName = (currentState as? DownloadProgressState.ReadyToInstall)?.fileName
-            ?: release.apkAssetName
-            ?: "app-debug.apk"
-        when (val result = updateService.triggerInstall(context, release, filePath)) {
-            is InstallLaunchResult.Launched -> {
-                if (!filePath.isNullOrBlank()) {
-                    _downloadState.value = DownloadProgressState.ReadyToInstall(
-                        filePath = filePath,
-                        fileName = fileName,
-                        message = result.message
-                    )
-                }
-                _toastMessage.value = result.message
-            }
-            is InstallLaunchResult.PermissionRequired -> {
-                if (!filePath.isNullOrBlank()) {
-                    _downloadState.value = DownloadProgressState.ReadyToInstall(
-                        filePath = filePath,
-                        fileName = fileName,
-                        message = result.message
-                    )
-                } else {
-                    _downloadState.value = DownloadProgressState.Failed(result.message)
-                }
-                _toastMessage.value = result.message
-            }
-            is InstallLaunchResult.Failed -> {
-                _downloadState.value = DownloadProgressState.Failed(result.errorMessage)
-                _toastMessage.value = result.errorMessage
-            }
-        }
-    }
-
-    fun openUpdateInBrowser(context: Context) {
-        val release = _activeUpdatePopup.value ?: return
-        when (val result = updateService.openReleaseApkInBrowser(context, release)) {
-            is InstallLaunchResult.Launched -> {
-                _toastMessage.value = result.message
-            }
-            is InstallLaunchResult.PermissionRequired -> {
-                _toastMessage.value = result.message
-            }
-            is InstallLaunchResult.Failed -> {
-                _downloadState.value = DownloadProgressState.Failed(result.errorMessage)
-                _toastMessage.value = result.errorMessage
-            }
-        }
+        updateService.openReleaseNotes(context, release)
+            .onFailure { _toastMessage.value = it.message ?: "Unable to open release notes" }
     }
 
     override fun onCleared() {

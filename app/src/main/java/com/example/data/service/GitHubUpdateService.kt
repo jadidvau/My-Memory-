@@ -1,28 +1,13 @@
 package com.example.data.service
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
-import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class ReleaseCheckResult(
     val release: GitHubReleaseInfo?,
@@ -30,108 +15,9 @@ data class ReleaseCheckResult(
     val checkedAtMs: Long
 )
 
-sealed class InstallLaunchResult {
-    data class Launched(val message: String) : InstallLaunchResult()
-    data class PermissionRequired(val message: String) : InstallLaunchResult()
-    data class Failed(val errorMessage: String) : InstallLaunchResult()
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-fun installApk(context: Context, apkFile: File): InstallLaunchResult {
-    return try {
-        val exists = apkFile.exists()
-        val sizeBytes = if (exists) apkFile.length() else 0L
-        if (!exists || sizeBytes <= GitHubUpdateService.MIN_VALID_APK_BYTES) {
-            return InstallLaunchResult.Failed(
-                "IllegalStateException: APK missing or incomplete (exists=$exists, size=$sizeBytes bytes, path=${apkFile.absolutePath})"
-            )
-        }
-
-        val launchContext = context.findActivity() ?: context
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            launchContext.startActivity(permIntent)
-            return InstallLaunchResult.PermissionRequired(
-                "Allow 'Install unknown apps' permission, then return and tap Install"
-            )
-        }
-
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        launchContext.startActivity(installIntent)
-        InstallLaunchResult.Launched("Opening Android installer for ${apkFile.name}…")
-    } catch (e: Throwable) {
-        InstallLaunchResult.Failed("${e.javaClass.simpleName}: ${e.message ?: "Unknown error"}")
-    }
-}
-
-interface ApkInstallerHook {
-    fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): InstallLaunchResult
-    fun openInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult
-}
-
-class DefaultApkInstallerHook : ApkInstallerHook {
-    override fun launchUpdateInstall(
-        context: Context,
-        release: GitHubReleaseInfo,
-        apkFile: File?
-    ): InstallLaunchResult {
-        if (apkFile == null) {
-            return InstallLaunchResult.Failed(
-                "IllegalStateException: No downloaded APK file path available for ${release.tagName}."
-            )
-        }
-        return installApk(context, apkFile)
-    }
-
-    override fun openInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult {
-        return try {
-            val directUrl = release.apkDownloadUrl?.takeIf { it.isNotBlank() }
-                ?: GitHubUpdateService.buildDirectApkUrl(
-                    GitHubUpdateService.DEFAULT_OWNER,
-                    GitHubUpdateService.DEFAULT_REPO,
-                    release.tagName
-                )
-            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(directUrl))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            (context.findActivity() ?: context).startActivity(browserIntent)
-            InstallLaunchResult.Launched("Opened APK download in browser.")
-        } catch (e: Throwable) {
-            InstallLaunchResult.Failed("${e.javaClass.simpleName}: ${e.message ?: "Unable to open browser"}")
-        }
-    }
-}
-
 class GitHubUpdateService(
-    private val installerHook: ApkInstallerHook = DefaultApkInstallerHook(),
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
-    private val isDownloading = AtomicBoolean(false)
     /**
      * Checks the latest GitHub release using ONLY the normal GitHub web URL redirect
      * (never touches api.github.com, so it has zero API rate limit).
@@ -193,7 +79,7 @@ class GitHubUpdateService(
                 tagName = tagName,
                 versionClean = versionClean,
                 releaseTitle = "Perfect Memory $tagName",
-                changelog = "A new version ($tagName) is ready on GitHub Releases.\n\nTap \"Update Now\" to download and install $APK_FILE_NAME directly inside the app.",
+                changelog = "A new version ($tagName) is ready on GitHub Releases.\n\nTap \"Update Now\" to download $APK_FILE_NAME using your browser and install it cleanly.",
                 publishedAt = "",
                 htmlUrl = buildReleasePageUrl(cleanOwner, cleanRepo, tagName),
                 apkDownloadUrl = buildDirectApkUrl(cleanOwner, cleanRepo, tagName),
@@ -210,6 +96,38 @@ class GitHubUpdateService(
             )
         } catch (_: Exception) {
             Result.failure(IllegalStateException("Offline or unable to reach GitHub."))
+        }
+    }
+
+    fun openApkDownload(context: Context, release: GitHubReleaseInfo): Result<Unit> {
+        return try {
+            val apkDownloadUrl = release.apkDownloadUrl?.takeIf { it.isNotBlank() }
+                ?: buildDirectApkUrl(DEFAULT_OWNER, DEFAULT_REPO, release.tagName)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(apkDownloadUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(
+                IllegalStateException("${e.javaClass.simpleName}: ${e.message ?: "Unable to open browser"}", e)
+            )
+        }
+    }
+
+    fun openReleaseNotes(context: Context, release: GitHubReleaseInfo): Result<Unit> {
+        return try {
+            val releaseUrl = release.htmlUrl.takeIf { it.isNotBlank() }
+                ?: buildReleasePageUrl(DEFAULT_OWNER, DEFAULT_REPO, release.tagName)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            Result.failure(
+                IllegalStateException("${e.javaClass.simpleName}: ${e.message ?: "Unable to open release notes"}", e)
+            )
         }
     }
 
@@ -238,138 +156,11 @@ class GitHubUpdateService(
         }
     }
 
-    fun downloadReleaseApk(
-        context: Context,
-        release: GitHubReleaseInfo
-    ): Flow<DownloadProgressState> = flow {
-        val url = release.apkDownloadUrl
-        if (url.isNullOrBlank() || !url.startsWith("https://github.com/")) {
-            emit(DownloadProgressState.Failed("Invalid APK download URL for ${release.tagName}."))
-            return@flow
-        }
-
-        if (!isDownloading.compareAndSet(false, true)) {
-            return@flow
-        }
-
-        val updatesDir = File(context.cacheDir, "updates")
-        val fileName = (release.apkAssetName ?: APK_FILE_NAME)
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val destFile = File(updatesDir, fileName)
-        val tempFile = File(updatesDir, "app-debug.apk.tmp")
-
-        try {
-            updatesDir.mkdirs()
-            if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-                emit(DownloadProgressState.Failed("Could not create update folder: ${updatesDir.absolutePath}"))
-                return@flow
-            }
-            if (tempFile.exists()) tempFile.delete()
-
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    emit(DownloadProgressState.Failed("Download failed (HTTP ${response.code})."))
-                    return@flow
-                }
-                val body = response.body ?: run {
-                    emit(DownloadProgressState.Failed("Empty APK stream."))
-                    return@flow
-                }
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
-
-                // Stream completely into a fresh .tmp file, flush/sync, and close before moving.
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        var read: Int
-                        var totalRead = 0L
-                        var lastEmit = 0L
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
-                            totalRead += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit > 80L || (totalBytes > 0L && totalRead == totalBytes)) {
-                                lastEmit = now
-                                val fraction = if (totalBytes > 0L) {
-                                    (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
-                                emit(
-                                    DownloadProgressState.Downloading(
-                                        bytesDownloaded = totalRead,
-                                        totalBytes = totalBytes,
-                                        progressFraction = fraction
-                                    )
-                                )
-                            }
-                        }
-                        output.flush()
-                        runCatching { output.fd.sync() }
-                    }
-                }
-
-                if (!tempFile.exists() || tempFile.length() <= MIN_VALID_APK_BYTES) {
-                    val actualSize = if (tempFile.exists()) tempFile.length() else 0L
-                    if (tempFile.exists()) tempFile.delete()
-                    emit(DownloadProgressState.Failed("Downloaded APK is incomplete ($actualSize bytes)."))
-                    return@flow
-                }
-
-                if (destFile.exists()) destFile.delete()
-                val renamed = tempFile.renameTo(destFile)
-                if (!renamed) {
-                    if (!tempFile.exists()) {
-                        emit(DownloadProgressState.Failed("Download interrupted: temporary APK disappeared before finalizing."))
-                        return@flow
-                    }
-                    tempFile.copyTo(destFile, overwrite = true)
-                    tempFile.delete()
-                }
-
-                if (!destFile.exists() || destFile.length() <= MIN_VALID_APK_BYTES) {
-                    val actualSize = if (destFile.exists()) destFile.length() else 0L
-                    emit(DownloadProgressState.Failed("Saved APK verification failed ($actualSize bytes)."))
-                    return@flow
-                }
-
-                val sizeMb = "%.1f MB".format(destFile.length() / (1024f * 1024f))
-                emit(
-                    DownloadProgressState.ReadyToInstall(
-                        filePath = destFile.absolutePath,
-                        fileName = destFile.name,
-                        message = "Downloaded ${destFile.name} ($sizeMb). Tap Install to launch the Android installer."
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            if (tempFile.exists()) tempFile.delete()
-            emit(DownloadProgressState.Failed("Download interrupted: ${e.javaClass.simpleName}: ${e.localizedMessage ?: "Network error"}"))
-        } finally {
-            isDownloading.set(false)
-        }
-    }.flowOn(Dispatchers.IO)
-
-    fun triggerInstall(context: Context, release: GitHubReleaseInfo, filePath: String?): InstallLaunchResult {
-        val file = filePath?.takeIf { it.isNotBlank() }?.let { File(it) }
-        return installerHook.launchUpdateInstall(context, release, file)
-    }
-
-    fun openReleaseApkInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult {
-        return installerHook.openInBrowser(context, release)
-    }
-
     companion object {
         const val DEFAULT_OWNER = "jadidvau"
         const val DEFAULT_REPO = "My-Memory-"
         const val USER_AGENT = "PerfectMemory-Android"
         const val APK_FILE_NAME = "app-debug.apk"
-        const val MIN_VALID_APK_BYTES = 1_000_000L
 
         fun extractTagFromLocation(location: String): String? {
             val marker = "/tag/"
