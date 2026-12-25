@@ -26,14 +26,20 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Generate debug.keystore if missing
+      - name: Cache permanent debug.keystore
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: permanent-debug-keystore-v1
+
+      - name: Generate debug.keystore once
+        if: steps.keystore-cache.outputs.cache-hit != 'true'
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          keytool -genkey -v -keystore debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build APK
         run: ./gradlew assembleDebug --no-daemon -PciVersionCode=${{ github.run_number }} -PciVersionName=1.0.${{ github.run_number }}
