@@ -3,6 +3,8 @@ package com.example.data.service
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
@@ -18,6 +20,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class ReleaseCheckResult(
     val release: GitHubReleaseInfo?,
@@ -36,29 +39,49 @@ class DefaultApkInstallerHook : ApkInstallerHook {
         apkFile: File?
     ): Result<String> {
         return try {
-            if (apkFile != null && apkFile.exists()) {
-                val contentUri = FileProvider.getUriForFile(
+            if (apkFile != null) {
+                if (!apkFile.exists() || apkFile.length() <= GitHubUpdateService.MIN_VALID_APK_BYTES) {
+                    return Result.failure(
+                        IllegalStateException("Downloaded APK is missing or incomplete (${apkFile.length()} bytes). Please download again.")
+                    )
+                }
+
+                // On Android 8.0+ (API 26+), the user must allow "Install unknown apps" for this package.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !context.packageManager.canRequestPackageInstalls()
+                ) {
+                    val settingsIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(settingsIntent)
+                    return Result.success("Allow \"Install unknown apps\" for Perfect Memory, then tap Install.")
+                }
+
+                val apkUri = FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
                     apkFile
                 )
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(contentUri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (installIntent.resolveActivity(context.packageManager) != null) {
-                    context.startActivity(installIntent)
-                    return Result.success("Opening Android installer for ${release.tagName}")
-                }
+                context.startActivity(installIntent)
+                return Result.success("Opening Android installer for ${release.tagName}")
             }
+
             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(browserIntent)
             Result.success("Opened release ${release.tagName}")
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(
+                IllegalStateException("Unable to open installer: ${e.javaClass.simpleName}: ${e.localizedMessage ?: "Unknown error"}", e)
+            )
         }
     }
 }
@@ -73,6 +96,7 @@ class GitHubUpdateService(
         .followSslRedirects(true)
         .build()
 ) {
+    private val isDownloading = AtomicBoolean(false)
     /**
      * Checks the latest GitHub release using ONLY the normal GitHub web URL redirect
      * (never touches api.github.com, so it has zero API rate limit).
@@ -189,13 +213,22 @@ class GitHubUpdateService(
             return@flow
         }
 
-        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        if (!isDownloading.compareAndSet(false, true)) {
+            return@flow
+        }
+
+        val updatesDir = File(context.cacheDir, "updates")
         val fileName = (release.apkAssetName ?: APK_FILE_NAME)
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val destFile = File(updatesDir, fileName)
-        val tempFile = File(updatesDir, "$fileName.part")
+        val tempFile = File(updatesDir, "app-debug.apk.tmp")
 
         try {
+            updatesDir.mkdirs()
+            if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                emit(DownloadProgressState.Failed("Could not create update folder: ${updatesDir.absolutePath}"))
+                return@flow
+            }
             if (tempFile.exists()) tempFile.delete()
 
             val request = Request.Builder()
@@ -214,6 +247,7 @@ class GitHubUpdateService(
                 }
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
 
+                // Stream completely into a fresh .tmp file, flush/sync, and close before moving.
                 body.byteStream().use { input ->
                     FileOutputStream(tempFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
@@ -241,26 +275,47 @@ class GitHubUpdateService(
                             }
                         }
                         output.flush()
+                        runCatching { output.fd.sync() }
                     }
                 }
 
+                if (!tempFile.exists() || tempFile.length() <= MIN_VALID_APK_BYTES) {
+                    val actualSize = if (tempFile.exists()) tempFile.length() else 0L
+                    if (tempFile.exists()) tempFile.delete()
+                    emit(DownloadProgressState.Failed("Downloaded APK is incomplete ($actualSize bytes)."))
+                    return@flow
+                }
+
                 if (destFile.exists()) destFile.delete()
-                if (!tempFile.renameTo(destFile)) {
+                val renamed = tempFile.renameTo(destFile)
+                if (!renamed) {
+                    if (!tempFile.exists()) {
+                        emit(DownloadProgressState.Failed("Download interrupted: temporary APK disappeared before finalizing."))
+                        return@flow
+                    }
                     tempFile.copyTo(destFile, overwrite = true)
                     tempFile.delete()
+                }
+
+                if (!destFile.exists() || destFile.length() <= MIN_VALID_APK_BYTES) {
+                    val actualSize = if (destFile.exists()) destFile.length() else 0L
+                    emit(DownloadProgressState.Failed("Saved APK verification failed ($actualSize bytes)."))
+                    return@flow
                 }
 
                 emit(
                     DownloadProgressState.ReadyToInstall(
                         filePath = destFile.absolutePath,
                         fileName = destFile.name,
-                        message = "Downloaded ${destFile.name}. Launching installer…"
+                        message = "Downloaded ${destFile.name}. Ready to install."
                     )
                 )
             }
         } catch (e: Exception) {
             if (tempFile.exists()) tempFile.delete()
-            emit(DownloadProgressState.Failed("Download interrupted: ${e.localizedMessage ?: "Network error"}"))
+            emit(DownloadProgressState.Failed("Download interrupted: ${e.javaClass.simpleName}: ${e.localizedMessage ?: "Network error"}"))
+        } finally {
+            isDownloading.set(false)
         }
     }.flowOn(Dispatchers.IO)
 
@@ -274,6 +329,7 @@ class GitHubUpdateService(
         const val DEFAULT_REPO = "My-Memory-"
         const val USER_AGENT = "PerfectMemory-Android"
         const val APK_FILE_NAME = "app-debug.apk"
+        const val MIN_VALID_APK_BYTES = 1_000_000L
 
         fun extractTagFromLocation(location: String): String? {
             val marker = "/tag/"

@@ -21,6 +21,7 @@ import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
 import com.example.data.service.PdfBookExporter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _downloadState = MutableStateFlow<DownloadProgressState>(DownloadProgressState.Idle)
     val downloadState: StateFlow<DownloadProgressState> = _downloadState.asStateFlow()
+    private var activeDownloadJob: Job? = null
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -450,19 +452,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdatePopup() {
         _activeUpdatePopup.value = null
-        if (_downloadState.value is DownloadProgressState.Downloading) {
+        if (activeDownloadJob?.isActive != true && _downloadState.value is DownloadProgressState.Downloading) {
             _downloadState.value = DownloadProgressState.Idle
         }
     }
 
     fun startUpdateDownload() {
         val release = _activeUpdatePopup.value ?: return
-        viewModelScope.launch {
-            updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
-                _downloadState.value = progress
-                if (progress is DownloadProgressState.ReadyToInstall) {
-                    installDownloadedUpdate(progress.filePath)
+        if (activeDownloadJob?.isActive == true || _downloadState.value is DownloadProgressState.Downloading) {
+            return
+        }
+        _downloadState.value = DownloadProgressState.Downloading(
+            bytesDownloaded = 0L,
+            totalBytes = release.apkSizeBytes,
+            progressFraction = 0f
+        )
+        activeDownloadJob = viewModelScope.launch {
+            try {
+                updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
+                    _downloadState.value = progress
+                    if (progress is DownloadProgressState.ReadyToInstall) {
+                        installDownloadedUpdate(progress.filePath)
+                    }
                 }
+            } finally {
+                activeDownloadJob = null
             }
         }
     }
@@ -471,7 +485,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val release = _activeUpdatePopup.value ?: return
         updateService.triggerInstall(getApplication(), release, filePath)
             .onSuccess { _toastMessage.value = it }
-            .onFailure { _toastMessage.value = "Install failed: ${it.localizedMessage}" }
+            .onFailure {
+                val msg = it.localizedMessage ?: "Failed to launch installer"
+                _toastMessage.value = msg
+                _downloadState.value = DownloadProgressState.Failed(msg)
+            }
     }
 
     override fun onCleared() {
