@@ -1,6 +1,8 @@
 package com.example.data.service
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -28,8 +30,63 @@ data class ReleaseCheckResult(
     val checkedAtMs: Long
 )
 
+sealed class InstallLaunchResult {
+    data class Launched(val message: String) : InstallLaunchResult()
+    data class PermissionRequired(val message: String) : InstallLaunchResult()
+    data class Failed(val errorMessage: String) : InstallLaunchResult()
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+fun installApk(context: Context, apkFile: File): InstallLaunchResult {
+    return try {
+        val exists = apkFile.exists()
+        val sizeBytes = if (exists) apkFile.length() else 0L
+        if (!exists || sizeBytes <= GitHubUpdateService.MIN_VALID_APK_BYTES) {
+            return InstallLaunchResult.Failed(
+                "IllegalStateException: APK missing or incomplete (exists=$exists, size=$sizeBytes bytes, path=${apkFile.absolutePath})"
+            )
+        }
+
+        val launchContext = context.findActivity() ?: context
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launchContext.startActivity(permIntent)
+            return InstallLaunchResult.PermissionRequired(
+                "Allow 'Install unknown apps' permission, then return and tap Install"
+            )
+        }
+
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        launchContext.startActivity(installIntent)
+        InstallLaunchResult.Launched("Opening Android installer for ${apkFile.name}…")
+    } catch (e: Throwable) {
+        InstallLaunchResult.Failed("${e.javaClass.simpleName}: ${e.message ?: "Unknown error"}")
+    }
+}
+
 interface ApkInstallerHook {
-    fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): Result<String>
+    fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): InstallLaunchResult
+    fun openInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult
 }
 
 class DefaultApkInstallerHook : ApkInstallerHook {
@@ -37,51 +94,29 @@ class DefaultApkInstallerHook : ApkInstallerHook {
         context: Context,
         release: GitHubReleaseInfo,
         apkFile: File?
-    ): Result<String> {
-        return try {
-            if (apkFile != null) {
-                if (!apkFile.exists() || apkFile.length() <= GitHubUpdateService.MIN_VALID_APK_BYTES) {
-                    return Result.failure(
-                        IllegalStateException("Downloaded APK is missing or incomplete (${apkFile.length()} bytes). Please download again.")
-                    )
-                }
-
-                // On Android 8.0+ (API 26+), the user must allow "Install unknown apps" for this package.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    !context.packageManager.canRequestPackageInstalls()
-                ) {
-                    val settingsIntent = Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:${context.packageName}")
-                    ).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(settingsIntent)
-                    return Result.success("Allow \"Install unknown apps\" for Perfect Memory, then tap Install.")
-                }
-
-                val apkUri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    apkFile
-                )
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(apkUri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(installIntent)
-                return Result.success("Opening Android installer for ${release.tagName}")
-            }
-
-            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(browserIntent)
-            Result.success("Opened release ${release.tagName}")
-        } catch (e: Exception) {
-            Result.failure(
-                IllegalStateException("Unable to open installer: ${e.javaClass.simpleName}: ${e.localizedMessage ?: "Unknown error"}", e)
+    ): InstallLaunchResult {
+        if (apkFile == null) {
+            return InstallLaunchResult.Failed(
+                "IllegalStateException: No downloaded APK file path available for ${release.tagName}."
             )
+        }
+        return installApk(context, apkFile)
+    }
+
+    override fun openInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult {
+        return try {
+            val directUrl = release.apkDownloadUrl?.takeIf { it.isNotBlank() }
+                ?: GitHubUpdateService.buildDirectApkUrl(
+                    GitHubUpdateService.DEFAULT_OWNER,
+                    GitHubUpdateService.DEFAULT_REPO,
+                    release.tagName
+                )
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(directUrl))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            (context.findActivity() ?: context).startActivity(browserIntent)
+            InstallLaunchResult.Launched("Opened APK download in browser.")
+        } catch (e: Throwable) {
+            InstallLaunchResult.Failed("${e.javaClass.simpleName}: ${e.message ?: "Unable to open browser"}")
         }
     }
 }
@@ -303,11 +338,12 @@ class GitHubUpdateService(
                     return@flow
                 }
 
+                val sizeMb = "%.1f MB".format(destFile.length() / (1024f * 1024f))
                 emit(
                     DownloadProgressState.ReadyToInstall(
                         filePath = destFile.absolutePath,
                         fileName = destFile.name,
-                        message = "Downloaded ${destFile.name}. Ready to install."
+                        message = "Downloaded ${destFile.name} ($sizeMb). Tap Install to launch the Android installer."
                     )
                 )
             }
@@ -319,9 +355,13 @@ class GitHubUpdateService(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun triggerInstall(context: Context, release: GitHubReleaseInfo, filePath: String?): Result<String> {
+    fun triggerInstall(context: Context, release: GitHubReleaseInfo, filePath: String?): InstallLaunchResult {
         val file = filePath?.takeIf { it.isNotBlank() }?.let { File(it) }
         return installerHook.launchUpdateInstall(context, release, file)
+    }
+
+    fun openReleaseApkInBrowser(context: Context, release: GitHubReleaseInfo): InstallLaunchResult {
+        return installerHook.openInBrowser(context, release)
     }
 
     companion object {

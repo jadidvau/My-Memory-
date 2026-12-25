@@ -1,7 +1,9 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
+import com.example.data.service.InstallLaunchResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -471,9 +473,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
                     _downloadState.value = progress
-                    if (progress is DownloadProgressState.ReadyToInstall) {
-                        installDownloadedUpdate(progress.filePath)
-                    }
                 }
             } finally {
                 activeDownloadJob = null
@@ -481,15 +480,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun installDownloadedUpdate(filePath: String?) {
+    fun installDownloadedUpdate(context: Context, filePath: String?) {
         val release = _activeUpdatePopup.value ?: return
-        updateService.triggerInstall(getApplication(), release, filePath)
-            .onSuccess { _toastMessage.value = it }
-            .onFailure {
-                val msg = it.localizedMessage ?: "Failed to launch installer"
-                _toastMessage.value = msg
-                _downloadState.value = DownloadProgressState.Failed(msg)
+        val currentState = _downloadState.value
+        val fileName = (currentState as? DownloadProgressState.ReadyToInstall)?.fileName
+            ?: release.apkAssetName
+            ?: "app-debug.apk"
+        when (val result = updateService.triggerInstall(context, release, filePath)) {
+            is InstallLaunchResult.Launched -> {
+                if (!filePath.isNullOrBlank()) {
+                    _downloadState.value = DownloadProgressState.ReadyToInstall(
+                        filePath = filePath,
+                        fileName = fileName,
+                        message = result.message
+                    )
+                }
+                _toastMessage.value = result.message
             }
+            is InstallLaunchResult.PermissionRequired -> {
+                if (!filePath.isNullOrBlank()) {
+                    _downloadState.value = DownloadProgressState.ReadyToInstall(
+                        filePath = filePath,
+                        fileName = fileName,
+                        message = result.message
+                    )
+                } else {
+                    _downloadState.value = DownloadProgressState.Failed(result.message)
+                }
+                _toastMessage.value = result.message
+            }
+            is InstallLaunchResult.Failed -> {
+                _downloadState.value = DownloadProgressState.Failed(result.errorMessage)
+                _toastMessage.value = result.errorMessage
+            }
+        }
+    }
+
+    fun openUpdateInBrowser(context: Context) {
+        val release = _activeUpdatePopup.value ?: return
+        when (val result = updateService.openReleaseApkInBrowser(context, release)) {
+            is InstallLaunchResult.Launched -> {
+                _toastMessage.value = result.message
+            }
+            is InstallLaunchResult.PermissionRequired -> {
+                _toastMessage.value = result.message
+            }
+            is InstallLaunchResult.Failed -> {
+                _downloadState.value = DownloadProgressState.Failed(result.errorMessage)
+                _toastMessage.value = result.errorMessage
+            }
+        }
     }
 
     override fun onCleared() {

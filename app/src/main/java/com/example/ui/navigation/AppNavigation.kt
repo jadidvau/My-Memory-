@@ -376,7 +376,8 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                 downloadState = downloadState,
                 onDismiss = viewModel::dismissUpdatePopup,
                 onStartDownload = viewModel::startUpdateDownload,
-                onInstallNow = viewModel::installDownloadedUpdate
+                onInstallNow = viewModel::installDownloadedUpdate,
+                onOpenInBrowser = viewModel::openUpdateInBrowser
             )
         }
     }
