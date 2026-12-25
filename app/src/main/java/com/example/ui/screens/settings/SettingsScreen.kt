@@ -201,12 +201,13 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Version $currentVersion", fontFamily = InterFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            val repoSlug = "${settings.gitHubOwner}/${settings.gitHubRepo}"
                             val sub = when (updateCheckState) {
-                                UpdateCheckState.Checking -> "Checking jadidvau/My-Memory-…"
-                                is UpdateCheckState.UpToDate -> "Up to date"
+                                UpdateCheckState.Checking -> "Checking $repoSlug…"
+                                is UpdateCheckState.UpToDate -> "Up to date • $repoSlug (6h cache)"
                                 is UpdateCheckState.UpdateAvailable -> "Version ${updateCheckState.release.tagName} available"
                                 is UpdateCheckState.Error -> updateCheckState.message
-                                UpdateCheckState.Idle -> "jadidvau/My-Memory-"
+                                UpdateCheckState.Idle -> repoSlug
                             }
                             Text(sub, fontFamily = InterFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

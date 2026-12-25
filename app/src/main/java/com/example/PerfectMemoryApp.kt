@@ -16,7 +16,7 @@ class AppContainer(app: Application) {
     val preferences: PreferencesManager = PreferencesManager(app)
     val repository: MemoryRepository = MemoryRepository(app, database)
     val backupService: LocalBackupService = LocalBackupService(app, database)
-    val gitHubUpdateService: GitHubUpdateService = GitHubUpdateService()
+    val gitHubUpdateService: GitHubUpdateService = GitHubUpdateService(releaseCache = preferences)
     val audioRecorder: AudioRecorderManager = AudioRecorderManager(app)
     val audioPlayer: AudioPlayerManager = AudioPlayerManager()
 }

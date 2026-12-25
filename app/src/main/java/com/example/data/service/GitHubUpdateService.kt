@@ -18,6 +18,25 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
+data class CachedGitHubRelease(
+    val repoKey: String,
+    val jsonBody: String,
+    val etag: String?,
+    val timestampMs: Long
+)
+
+data class ReleaseCheckResult(
+    val release: GitHubReleaseInfo?,
+    val hasNewerVersion: Boolean,
+    val fromCache: Boolean,
+    val checkedAtMs: Long
+)
+
+interface GitHubReleaseCache {
+    suspend fun getCachedRelease(repoKey: String): CachedGitHubRelease?
+    suspend fun saveCachedRelease(cache: CachedGitHubRelease)
+}
+
 interface ApkInstallerHook {
     fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): Result<String>
 }
@@ -57,87 +76,197 @@ class DefaultApkInstallerHook : ApkInstallerHook {
 }
 
 class GitHubUpdateService(
-    private val installerHook: ApkInstallerHook = DefaultApkInstallerHook()
-) {
-    private val client = OkHttpClient.Builder()
+    private val installerHook: ApkInstallerHook = DefaultApkInstallerHook(),
+    private val releaseCache: GitHubReleaseCache? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
-
+) {
     suspend fun checkLatestRelease(
         owner: String,
         repo: String,
-        currentVersion: String
-    ): Result<Pair<GitHubReleaseInfo?, Boolean>> = withContext(Dispatchers.IO) {
-        val cleanOwner = owner.trim().ifBlank { "jadidvau" }
-        val cleanRepo = repo.trim().ifBlank { "My-Memory-" }
+        currentVersion: String,
+        forceRefresh: Boolean = false
+    ): Result<ReleaseCheckResult> = withContext(Dispatchers.IO) {
+        val cleanOwner = owner.trim().ifBlank { DEFAULT_OWNER }
+        val cleanRepo = repo.trim().ifBlank { DEFAULT_REPO }
+        val cacheKey = "$cleanOwner/$cleanRepo"
+        val now = clock()
+        val cached = releaseCache?.getCachedRelease(cacheKey)
+
+        // Return cached response for 6 hours to avoid hitting GitHub API rate limits
+        if (!forceRefresh && cached != null && (now - cached.timestampMs) in 0L until CACHE_TTL_MS) {
+            return@withContext parseCachedBody(
+                jsonBody = cached.jsonBody,
+                cleanOwner = cleanOwner,
+                cleanRepo = cleanRepo,
+                currentVersion = currentVersion,
+                fromCache = true,
+                checkedAtMs = cached.timestampMs
+            )
+        }
+
         val url = "https://api.github.com/repos/$cleanOwner/$cleanRepo/releases/latest"
+        val userAgent = buildUserAgent(currentVersion, cleanOwner, cleanRepo)
         try {
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "PerfectMemory-Android/$currentVersion")
-                .build()
+                .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
+                .header("User-Agent", userAgent)
 
-            client.newCall(request).execute().use { response ->
+            if (cached != null && !cached.etag.isNullOrBlank()) {
+                requestBuilder.header("If-None-Match", cached.etag)
+            }
+
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                // HTTP 304 Not Modified reuses cached body and does not consume rate-limit quota
+                if (response.code == 304 && cached != null) {
+                    val refreshed = cached.copy(timestampMs = now)
+                    releaseCache?.saveCachedRelease(refreshed)
+                    return@withContext parseCachedBody(
+                        jsonBody = cached.jsonBody,
+                        cleanOwner = cleanOwner,
+                        cleanRepo = cleanRepo,
+                        currentVersion = currentVersion,
+                        fromCache = true,
+                        checkedAtMs = now
+                    )
+                }
+
+                if (response.code == 404) {
+                    releaseCache?.saveCachedRelease(
+                        CachedGitHubRelease(
+                            repoKey = cacheKey,
+                            jsonBody = NO_RELEASE_SENTINEL,
+                            etag = response.header("ETag"),
+                            timestampMs = now
+                        )
+                    )
+                    return@withContext Result.success(
+                        ReleaseCheckResult(
+                            release = null,
+                            hasNewerVersion = false,
+                            fromCache = false,
+                            checkedAtMs = now
+                        )
+                    )
+                }
+
                 if (!response.isSuccessful) {
                     val reason = when (response.code) {
-                        404 -> "No published release found yet."
-                        403 -> "GitHub API rate limit reached."
+                        403, 429 -> "GitHub API rate limit reached."
                         else -> "HTTP ${response.code}"
                     }
                     return@withContext Result.failure(IllegalStateException(reason))
                 }
+
                 val body = response.body?.string() ?: return@withContext Result.failure(
                     IllegalStateException("Empty response from GitHub.")
                 )
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "v0.0.0")
-                val versionClean = normalizeVersion(tagName)
-                val name = json.optString("name").ifBlank { "Release $tagName" }
-                val notes = json.optString("body").ifBlank { "Maintenance update." }
-                val publishedAt = json.optString("published_at", "").take(10)
-                val htmlUrl = json.optString("html_url", "https://github.com/$cleanOwner/$cleanRepo/releases")
-
-                var apkUrl: String? = null
-                var apkName: String? = null
-                var apkSize = 0L
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val aName = asset.optString("name", "")
-                        if (aName.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", null)
-                            apkName = aName
-                            apkSize = asset.optLong("size", 0L)
-                            break
-                        }
-                    }
-                }
-
-                val release = GitHubReleaseInfo(
-                    tagName = tagName,
-                    versionClean = versionClean,
-                    releaseTitle = name,
-                    changelog = notes,
-                    publishedAt = publishedAt,
-                    htmlUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl,
-                    apkAssetName = apkName,
-                    apkSizeBytes = apkSize
+                val parsed = parseReleaseJson(body, cleanOwner, cleanRepo)
+                releaseCache?.saveCachedRelease(
+                    CachedGitHubRelease(
+                        repoKey = cacheKey,
+                        jsonBody = body,
+                        etag = response.header("ETag"),
+                        timestampMs = now
+                    )
                 )
-                val hasNewer = isNewerSemanticVersion(versionClean, normalizeVersion(currentVersion))
-                Result.success(release to hasNewer)
+                val hasNewer = isNewerSemanticVersion(parsed.versionClean, normalizeVersion(currentVersion))
+                Result.success(
+                    ReleaseCheckResult(
+                        release = parsed,
+                        hasNewerVersion = hasNewer,
+                        fromCache = false,
+                        checkedAtMs = now
+                    )
+                )
             }
         } catch (_: Exception) {
             Result.failure(IllegalStateException("Offline or unable to reach GitHub."))
         }
     }
 
+    private fun parseCachedBody(
+        jsonBody: String,
+        cleanOwner: String,
+        cleanRepo: String,
+        currentVersion: String,
+        fromCache: Boolean,
+        checkedAtMs: Long
+    ): Result<ReleaseCheckResult> {
+        if (jsonBody == NO_RELEASE_SENTINEL) {
+            return Result.success(
+                ReleaseCheckResult(
+                    release = null,
+                    hasNewerVersion = false,
+                    fromCache = fromCache,
+                    checkedAtMs = checkedAtMs
+                )
+            )
+        }
+        return try {
+            val release = parseReleaseJson(jsonBody, cleanOwner, cleanRepo)
+            val hasNewer = isNewerSemanticVersion(release.versionClean, normalizeVersion(currentVersion))
+            Result.success(
+                ReleaseCheckResult(
+                    release = release,
+                    hasNewerVersion = hasNewer,
+                    fromCache = fromCache,
+                    checkedAtMs = checkedAtMs
+                )
+            )
+        } catch (_: Exception) {
+            Result.failure(IllegalStateException("Cached release data is invalid."))
+        }
+    }
+
+    private fun parseReleaseJson(body: String, cleanOwner: String, cleanRepo: String): GitHubReleaseInfo {
+        val json = JSONObject(body)
+        val tagName = json.optString("tag_name", "v0.0.0")
+        val versionClean = normalizeVersion(tagName)
+        val name = json.optString("name").ifBlank { "Release $tagName" }
+        val notes = json.optString("body").ifBlank { "Maintenance update." }
+        val publishedAt = json.optString("published_at", "").take(10)
+        val htmlUrl = json.optString("html_url", "https://github.com/$cleanOwner/$cleanRepo/releases")
+
+        var apkUrl: String? = null
+        var apkName: String? = null
+        var apkSize = 0L
+        val assets = json.optJSONArray("assets")
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val aName = asset.optString("name", "")
+                if (aName.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url", null)
+                    apkName = aName
+                    apkSize = asset.optLong("size", 0L)
+                    break
+                }
+            }
+        }
+
+        return GitHubReleaseInfo(
+            tagName = tagName,
+            versionClean = versionClean,
+            releaseTitle = name,
+            changelog = notes,
+            publishedAt = publishedAt,
+            htmlUrl = htmlUrl,
+            apkDownloadUrl = apkUrl,
+            apkAssetName = apkName,
+            apkSizeBytes = apkSize
+        )
+    }
+
     fun downloadReleaseApk(
         context: Context,
-        release: GitHubReleaseInfo
+        release: GitHubReleaseInfo,
+        currentVersion: String = release.versionClean
     ): Flow<DownloadProgressState> = flow {
         val url = release.apkDownloadUrl
         if (url.isNullOrBlank()) {
@@ -148,7 +277,7 @@ class GitHubUpdateService(
         try {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "PerfectMemory-Android")
+                .header("User-Agent", buildUserAgent(currentVersion, DEFAULT_OWNER, DEFAULT_REPO))
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -163,7 +292,7 @@ class GitHubUpdateService(
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 val fileName = release.apkAssetName?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    ?: "perfect-memory-${release.versionClean}.apk"
+                    ?: "$DEFAULT_REPO-${release.versionClean}.apk"
                 val destFile = File(updatesDir, fileName)
 
                 body.byteStream().use { input ->
@@ -212,6 +341,16 @@ class GitHubUpdateService(
     }
 
     companion object {
+        const val DEFAULT_OWNER = "jadidvau"
+        const val DEFAULT_REPO = "My-Memory-"
+        const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val GITHUB_API_VERSION = "2022-11-28"
+        private const val NO_RELEASE_SENTINEL = "__NO_PUBLISHED_RELEASE__"
+
+        fun buildUserAgent(version: String, owner: String, repo: String): String {
+            return "PerfectMemory-Android/$version (+https://github.com/$owner/$repo)"
+        }
+
         fun normalizeVersion(raw: String): String {
             return raw.trim().removePrefix("v").removePrefix("V").substringBefore("-")
         }

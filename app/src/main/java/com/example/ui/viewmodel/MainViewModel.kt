@@ -271,22 +271,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(silent: Boolean = false) {
+    fun checkForUpdates(silent: Boolean = false, forceRefresh: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _updateCheckState.value = UpdateCheckState.Checking
             val s = prefs.settingsFlow.first()
-            val result = updateService.checkLatestRelease(s.gitHubOwner, s.gitHubRepo, currentAppVersion)
-            val now = System.currentTimeMillis()
-            prefs.setLastUpdateCheck(now)
+            val result = updateService.checkLatestRelease(
+                owner = s.gitHubOwner,
+                repo = s.gitHubRepo,
+                currentVersion = currentAppVersion,
+                forceRefresh = forceRefresh
+            )
 
-            result.onSuccess { (release, hasNewer) ->
-                if (release != null && hasNewer) {
+            result.onSuccess { check ->
+                if (!check.fromCache) {
+                    prefs.setLastUpdateCheck(check.checkedAtMs)
+                }
+                val release = check.release
+                if (release != null && check.hasNewerVersion) {
                     _updateCheckState.value = UpdateCheckState.UpdateAvailable(release)
                     _activeUpdatePopup.value = release
                     _downloadState.value = DownloadProgressState.Idle
                 } else {
-                    _updateCheckState.value = UpdateCheckState.UpToDate(currentAppVersion, now)
-                    if (!silent) _toastMessage.value = "Up to date (v$currentAppVersion)"
+                    _updateCheckState.value = UpdateCheckState.UpToDate(currentAppVersion, check.checkedAtMs)
+                    if (!silent) {
+                        _toastMessage.value = if (check.fromCache) {
+                            "Up to date (v$currentAppVersion, cached)"
+                        } else {
+                            "Up to date (v$currentAppVersion)"
+                        }
+                    }
                 }
             }.onFailure { err ->
                 if (!silent) {
@@ -310,7 +323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startUpdateDownload() {
         val release = _activeUpdatePopup.value ?: return
         viewModelScope.launch {
-            updateService.downloadReleaseApk(getApplication(), release).collect { progress ->
+            updateService.downloadReleaseApk(getApplication(), release, currentAppVersion).collect { progress ->
                 _downloadState.value = progress
             }
         }
