@@ -1,33 +1,19 @@
 package com.example.ui.components
 
-import androidx.annotation.DrawableRes
-import com.example.R
 import java.io.File
 
-@DrawableRes
-fun resolveBundledDrawable(ref: String): Int? {
-    if (!ref.startsWith("drawable:")) return null
-    return when (ref.removePrefix("drawable:")) {
-        "img_campus_courtyard" -> R.drawable.img_campus_courtyard
-        "img_campus_rain_tea" -> R.drawable.img_campus_rain_tea
-        "img_sajek_sunrise" -> R.drawable.img_sajek_sunrise
-        "img_coxs_bazar_sunset" -> R.drawable.img_coxs_bazar_sunset
-        else -> null
-    }
-}
-
-fun resolveImageModel(ref: String): Any {
-    val drawableRes = resolveBundledDrawable(ref)
-    if (drawableRes != null) return drawableRes
-    val file = File(ref)
-    return if (file.exists()) file else ref
+fun resolveImageModel(path: String): Any {
+    val file = File(path)
+    return if (file.exists()) file else path
 }
 
 fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
-    return "%d:%02d".format(minutes, seconds)
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(minutes, seconds)
 }
 
 fun formatBytes(bytes: Long): String {

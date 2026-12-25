@@ -41,7 +41,7 @@ data class MemoryEntryEntity(
     val locationName: String?,
     val latitude: Double?,
     val longitude: Double?,
-    val paperStyle: String = "DOTTED"
+    val paperStyle: String = "PLAIN"
 )
 
 @Entity(
@@ -62,10 +62,39 @@ data class MediaBlockEntity(
     val type: String,
     val content: String,
     val caption: String,
-    val isPolaroid: Boolean,
     val durationMs: Long,
     val waveformData: String,
     val sortOrder: Int
+)
+
+@Entity(tableName = "media_items", indices = [Index("type"), Index("takenAt")])
+data class MediaItemEntity(
+    @PrimaryKey val id: String,
+    val type: String, // "PHOTO" or "VIDEO"
+    val filePath: String,
+    val thumbnailPath: String?,
+    val caption: String,
+    val takenAt: Long,
+    val importedAt: Long,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val locationName: String?,
+    val latitude: Double?,
+    val longitude: Double?,
+    val notebookId: String?
+)
+
+@Entity(tableName = "map_pins", indices = [Index("createdAt")])
+data class MapPinEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val note: String,
+    val placeName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val createdAt: Long,
+    val notebookId: String?,
+    val mediaItemId: String?
 )
 
 @Entity(tableName = "learned_words")

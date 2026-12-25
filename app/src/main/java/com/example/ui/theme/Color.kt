@@ -2,46 +2,35 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Theme — Midnight Navy & Warm Gold
-val MidnightVoid = Color(0xFF070E18)
-val MidnightNavy = Color(0xFF0D1829)
-val MidnightSurface = Color(0xFF132238)
-val MidnightPaper = Color(0xFF172842)
-val MidnightCardHigh = Color(0xFF1E3352)
-val WarmGold = Color(0xFFDAB462)
-val WarmGoldBright = Color(0xFFEDD08B)
-val WarmGoldDeep = Color(0xFFA88332)
-val GoldWashDark = Color(0x28DAB462)
-val CreamInk = Color(0xFFF6EFE2)
-val CreamInkMuted = Color(0xFFAEBACB)
-val NavyDivider = Color(0xFF263B59)
-val DarkPaperDot = Color(0x26E9C97E)
-val DarkSpineShadow = Color(0x8804080F)
-val DarkTerracotta = Color(0xFFD97C63)
-val DarkSage = Color(0xFF7FA88C)
+// Light Mode — Warm Alabaster Paper & Terracotta/Bronze
+val LightPaperBg = Color(0xFFF9F7F2)
+val LightCardSurface = Color(0xFFFFFFFF)
+val LightSubtleSurface = Color(0xFFF2EEE5)
+val LightHairline = Color(0xFFE6E1D6)
+val LightInk = Color(0xFF1C1917)
+val LightInkMuted = Color(0xFF6B655E)
+val LightAccent = Color(0xFF8C6A3F)
+val LightAccentSoft = Color(0x188C6A3F)
+val LightPositive = Color(0xFF3E6B52)
+val LightDanger = Color(0xFFA63B32)
 
-// Light Theme — Warm Ivory Paper & Espresso
-val IvoryCanvas = Color(0xFFF5EFE3)
-val IvoryPaper = Color(0xFFFFFCF6)
-val IvoryLinen = Color(0xFFEDE4D4)
-val IvoryCardHigh = Color(0xFFE5DAC6)
-val AntiqueGold = Color(0xFF9C6F20)
-val AntiqueGoldBright = Color(0xFFC28E30)
-val GoldWashLight = Color(0x22B4832A)
-val EspressoInk = Color(0xFF2A2018)
-val EspressoMuted = Color(0xFF6B5A4C)
-val IvoryDivider = Color(0xFFDCD0BD)
-val LightPaperDot = Color(0x298C6D46)
-val LightSpineShadow = Color(0x443B2A1A)
-val LightTerracotta = Color(0xFFB34F3A)
-val LightSage = Color(0xFF4F7A5E)
+// Dark Mode — Matte Obsidian & Brushed Brass
+val DarkObsidianBg = Color(0xFF0F1115)
+val DarkSlateSurface = Color(0xFF171A21)
+val DarkSubtleSurface = Color(0xFF1E222B)
+val DarkHairline = Color(0xFF252A34)
+val DarkInk = Color(0xFFF2EFE9)
+val DarkInkMuted = Color(0xFF989DA6)
+val DarkAccent = Color(0xFFC5A367)
+val DarkAccentSoft = Color(0x1FC5A367)
+val DarkPositive = Color(0xFF6B9E80)
+val DarkDanger = Color(0xFFD66A61)
 
-// Hardcover Notebook Cover Swatches
+// Curated muted fine-stationery hardcover cloth swatches
 data class NotebookCoverPalette(
     val id: String,
     val label: String,
     val coverHex: String,
-    val accentHex: String,
     val coverColor: Color,
     val spineColor: Color,
     val foilColor: Color
@@ -49,58 +38,52 @@ data class NotebookCoverPalette(
 
 val NotebookCoverPalettes = listOf(
     NotebookCoverPalette(
-        id = "oxford_navy",
-        label = "Oxford Navy",
-        coverHex = "#1A2E4C",
-        accentHex = "#DAB462",
-        coverColor = Color(0xFF1A2E4C),
-        spineColor = Color(0xFF101D33),
-        foilColor = Color(0xFFE7C77A)
+        id = "charcoal_linen",
+        label = "Charcoal",
+        coverHex = "#2B2D33",
+        coverColor = Color(0xFF2B2D33),
+        spineColor = Color(0xFF1D1F24),
+        foilColor = Color(0xFFD8BE8A)
     ),
     NotebookCoverPalette(
-        id = "burgundy_leather",
-        label = "Burgundy",
-        coverHex = "#5A1F2A",
-        accentHex = "#E6C27A",
-        coverColor = Color(0xFF5A1F2A),
-        spineColor = Color(0xFF3C121A),
-        foilColor = Color(0xFFE9C98A)
+        id = "deep_moss",
+        label = "Moss",
+        coverHex = "#2E4036",
+        coverColor = Color(0xFF2E4036),
+        spineColor = Color(0xFF1F2D25),
+        foilColor = Color(0xFFD9C396)
     ),
     NotebookCoverPalette(
-        id = "forest_emerald",
-        label = "Forest Green",
-        coverHex = "#1C4034",
-        accentHex = "#D9B96D",
-        coverColor = Color(0xFF1C4034),
-        spineColor = Color(0xFF112921),
-        foilColor = Color(0xFFE3C980)
+        id = "muted_oxblood",
+        label = "Oxblood",
+        coverHex = "#4E2A2A",
+        coverColor = Color(0xFF4E2A2A),
+        spineColor = Color(0xFF361B1B),
+        foilColor = Color(0xFFE0C79B)
     ),
     NotebookCoverPalette(
-        id = "espresso_walnut",
-        label = "Walnut",
-        coverHex = "#442D20",
-        accentHex = "#E2BE79",
-        coverColor = Color(0xFF442D20),
-        spineColor = Color(0xFF2B1B12),
-        foilColor = Color(0xFFECCB87)
+        id = "slate_blue",
+        label = "Slate Blue",
+        coverHex = "#293545",
+        coverColor = Color(0xFF293545),
+        spineColor = Color(0xFF1B2430),
+        foilColor = Color(0xFFD9C18E)
     ),
     NotebookCoverPalette(
-        id = "slate_indigo",
-        label = "Twilight Slate",
-        coverHex = "#2A324B",
-        accentHex = "#DFBC72",
-        coverColor = Color(0xFF2A324B),
-        spineColor = Color(0xFF1A2033),
-        foilColor = Color(0xFFE6C884)
+        id = "warm_umber",
+        label = "Umber",
+        coverHex = "#4B3B2E",
+        coverColor = Color(0xFF4B3B2E),
+        spineColor = Color(0xFF35291F),
+        foilColor = Color(0xFFE2C99A)
     ),
     NotebookCoverPalette(
-        id = "terracotta_linen",
-        label = "Terracotta",
-        coverHex = "#7A3A2E",
-        accentHex = "#F0D290",
-        coverColor = Color(0xFF7A3A2E),
-        spineColor = Color(0xFF52231B),
-        foilColor = Color(0xFFF3D99C)
+        id = "stone_sand",
+        label = "Warm Stone",
+        coverHex = "#7A6F62",
+        coverColor = Color(0xFF7A6F62),
+        spineColor = Color(0xFF595046),
+        foilColor = Color(0xFFF3ECE0)
     )
 )
 

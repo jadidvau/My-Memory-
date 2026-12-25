@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +57,10 @@ import com.example.ui.theme.NotebookCoverPalettes
 fun NewNotebookDialog(
     initialNotebook: Notebook? = null,
     onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onSave: (title: String, subtitle: String, coverHex: String, iconName: String) -> Unit
 ) {
-    val journalPalette = LocalJournalPalette.current
+    val palette = LocalJournalPalette.current
     var title by remember { mutableStateOf(initialNotebook?.title ?: "") }
     var subtitle by remember { mutableStateOf(initialNotebook?.subtitle ?: "") }
     var selectedHex by remember { mutableStateOf(initialNotebook?.coverHex ?: NotebookCoverPalettes.first().coverHex) }
@@ -72,14 +74,13 @@ fun NewNotebookDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .border(1.dp, journalPalette.goldAccent.copy(alpha = 0.25f), RoundedCornerShape(26.dp))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(16.dp))
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -88,195 +89,125 @@ fun NewNotebookDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = if (initialNotebook == null) "Bind New Notebook" else "Edit Notebook",
-                            fontFamily = LoraFontFamily,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Craft a hardcover volume for your memories",
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = if (initialNotebook == null) "New Notebook" else "Edit Notebook",
+                        fontFamily = LoraFontFamily,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close dialog",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
-                // Live miniature hardcover preview
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     HardcoverNotebookCard(
                         notebook = Notebook(
                             id = "preview",
-                            title = title.ifBlank { "My Journal" },
-                            subtitle = subtitle.ifBlank { "স্মৃতি ও গল্প" },
+                            title = title.ifBlank { "Title" },
+                            subtitle = subtitle,
                             coverHex = selectedHex,
                             iconName = selectedIcon,
                             createdAt = 0L,
-                            entryCount = initialNotebook?.entryCount ?: 0,
-                            favoriteCount = initialNotebook?.favoriteCount ?: 0
+                            entryCount = initialNotebook?.entryCount ?: 0
                         ),
                         onClick = {},
-                        modifier = Modifier.width(156.dp)
+                        modifier = Modifier.width(152.dp)
                     )
                 }
 
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Notebook Title") },
-                    placeholder = { Text("e.g., Sylhet Tea Tour, Final Year") },
+                    label = { Text("Title") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = journalPalette.goldAccent,
-                        focusedLabelColor = journalPalette.goldAccent
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.hairline
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("notebook_title_input")
+                    modifier = Modifier.fillMaxWidth().testTag("notebook_title_input")
                 )
 
                 OutlinedTextField(
                     value = subtitle,
                     onValueChange = { subtitle = it },
-                    label = { Text("Subtitle (Bangla or English)") },
-                    placeholder = { Text("e.g., পাহাড়, বন্ধু ও সোনালী দিন") },
+                    label = { Text("Subtitle (optional)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = journalPalette.goldAccent,
-                        focusedLabelColor = journalPalette.goldAccent
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.hairline
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("notebook_subtitle_input")
+                    modifier = Modifier.fillMaxWidth().testTag("notebook_subtitle_input")
                 )
 
-                Text(
-                    text = "COVER CLOTH",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = journalPalette.goldAccent,
-                    letterSpacing = 1.sp
-                )
-
+                Text("COVER", fontFamily = InterFontFamily, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     NotebookCoverPalettes.forEach { swatch ->
-                        val isSelected = swatch.coverHex.equals(selectedHex, ignoreCase = true)
+                        val selected = swatch.coverHex.equals(selectedHex, ignoreCase = true)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(swatch.coverColor)
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) swatch.foilColor else Color.White.copy(alpha = 0.2f),
-                                    shape = CircleShape
-                                )
+                                .border(if (selected) 2.dp else 1.dp, if (selected) palette.accent else palette.hairline, CircleShape)
                                 .clickable { selectedHex = swatch.coverHex },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = swatch.label,
-                                    tint = swatch.foilColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = swatch.label, tint = swatch.foilColor, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
 
-                Text(
-                    text = "EMBLEM",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = journalPalette.goldAccent,
-                    letterSpacing = 1.sp
-                )
-
+                Text("ICON", fontFamily = InterFontFamily, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NotebookIconType.entries.forEach { iconType ->
-                        val isSelected = selectedIcon.equals(iconType.name, ignoreCase = true)
+                        val selected = selectedIcon.equals(iconType.name, ignoreCase = true)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSelected) journalPalette.goldWash
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isSelected) journalPalette.goldAccent else Color.Transparent,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) palette.accentSoft else Color.Transparent)
+                                .border(1.dp, if (selected) palette.accent else palette.hairline, RoundedCornerShape(10.dp))
                                 .clickable { selectedIcon = iconType.name },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = iconType.icon,
-                                contentDescription = iconType.label,
-                                tint = if (isSelected) journalPalette.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Icon(iconType.icon, contentDescription = iconType.label, tint = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        onSave(
-                            title.trim().ifBlank { "Untitled Journal" },
-                            subtitle.trim(),
-                            selectedHex,
-                            selectedIcon
-                        )
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = journalPalette.goldAccent,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("save_notebook_button")
-                ) {
-                    Text(
-                        text = if (initialNotebook == null) "Add to Shelf" else "Save Changes",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onDelete != null) {
+                        TextButton(onClick = onDelete, modifier = Modifier.height(48.dp)) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error, fontFamily = InterFontFamily)
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                onSave(title.trim(), subtitle.trim(), selectedHex, selectedIcon)
+                            }
+                        },
+                        enabled = title.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                        modifier = Modifier.height(48.dp).testTag("save_notebook_button")
+                    ) {
+                        Text(if (initialNotebook == null) "Create" else "Save", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

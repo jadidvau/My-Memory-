@@ -1,16 +1,15 @@
 package com.example.data.model
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FlightTakeoff
-import androidx.compose.material.icons.rounded.LocalCafe
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.LocalCafe
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class BlockType {
@@ -20,17 +19,21 @@ enum class BlockType {
     AUDIO
 }
 
+enum class MediaItemType {
+    PHOTO,
+    VIDEO
+}
+
 enum class NotebookIconType(val label: String, val icon: ImageVector) {
-    SCHOOL("Campus", Icons.Rounded.School),
-    EXPLORE("Tours", Icons.Rounded.Explore),
-    MOUNTAIN("Hills", Icons.Rounded.Terrain),
-    FLIGHT("Flights", Icons.Rounded.FlightTakeoff),
-    CAFE("Adda", Icons.Rounded.LocalCafe),
-    CAMERA("Frames", Icons.Rounded.CameraAlt),
-    BOOK("Diary", Icons.Rounded.MenuBook),
-    MUSIC("Music", Icons.Rounded.MusicNote),
-    HEART("Moments", Icons.Rounded.Favorite),
-    STORIES("Stories", Icons.Rounded.AutoStories);
+    BOOK("Journal", Icons.Outlined.MenuBook),
+    SCHOOL("University", Icons.Outlined.School),
+    EXPLORE("Travel", Icons.Outlined.Explore),
+    MOUNTAIN("Hills", Icons.Outlined.Terrain),
+    FLIGHT("Flights", Icons.Outlined.FlightTakeoff),
+    CAFE("Moments", Icons.Outlined.LocalCafe),
+    CAMERA("Frames", Icons.Outlined.CameraAlt),
+    BOOKMARK("Notes", Icons.Outlined.BookmarkBorder),
+    STORIES("Archive", Icons.Outlined.AutoStories);
 
     companion object {
         fun fromName(name: String): NotebookIconType {
@@ -41,40 +44,24 @@ enum class NotebookIconType(val label: String, val icon: ImageVector) {
 
 data class MoodOption(
     val id: String,
-    val emoji: String,
     val label: String,
     val labelBn: String
 )
 
 val AvailableMoods = listOf(
-    MoodOption("joy", "✨", "Grateful", "কৃতজ্ঞ"),
-    MoodOption("happy", "😊", "Joyful", "আনন্দিত"),
-    MoodOption("nostalgic", "🌙", "Nostalgic", "স্মৃতিকাতর"),
-    MoodOption("adventurous", "🏔️", "Wanderlust", "ভ্রমণপিয়াসী"),
-    MoodOption("cozy", "☕", "Cozy", "আড্ডার মুড"),
-    MoodOption("rainy", "🌧️", "Rainy", "বৃষ্টিবিলাস"),
-    MoodOption("proud", "🎓", "Proud", "গর্বিত"),
-    MoodOption("calm", "🍃", "Peaceful", "প্রশান্ত")
+    MoodOption("calm", "Calm", "প্রশান্ত"),
+    MoodOption("grateful", "Grateful", "কৃতজ্ঞ"),
+    MoodOption("happy", "Happy", "আনন্দিত"),
+    MoodOption("reflective", "Reflective", "চিন্তাশীল"),
+    MoodOption("inspired", "Inspired", "অনুপ্রাণিত"),
+    MoodOption("nostalgic", "Nostalgic", "স্মৃতিকাতর"),
+    MoodOption("tired", "Quiet", "নীরব"),
+    MoodOption("adventurous", "Exploring", "ভ্রমণে")
 )
 
 fun moodById(id: String): MoodOption {
     return AvailableMoods.firstOrNull { it.id == id } ?: AvailableMoods.first()
 }
-
-data class WeatherOption(
-    val id: String,
-    val emoji: String,
-    val label: String
-)
-
-val AvailableWeathers = listOf(
-    WeatherOption("sunny", "☀️", "Golden Hour"),
-    WeatherOption("rainy", "🌧️", "Monsoon Rain"),
-    WeatherOption("cloudy", "☁️", "Cloudy"),
-    WeatherOption("misty", "🌫️", "Misty Hills"),
-    WeatherOption("breezy", "🍃", "Breezy"),
-    WeatherOption("night", "🌌", "Starry Night")
-)
 
 data class Notebook(
     val id: String,
@@ -85,7 +72,6 @@ data class Notebook(
     val createdAt: Long,
     val sortOrder: Int = 0,
     val entryCount: Int = 0,
-    val favoriteCount: Int = 0,
     val lastUpdatedAt: Long = createdAt
 )
 
@@ -93,11 +79,10 @@ data class MediaBlock(
     val id: String,
     val entryId: String,
     val type: BlockType,
-    val content: String, // For TEXT: body text. For media: local file path, content URI, or "drawable:<name>"
+    val content: String,
     val caption: String = "",
-    val isPolaroid: Boolean = true,
     val durationMs: Long = 0L,
-    val waveformData: String = "", // Comma-separated normalized amplitudes 0..1
+    val waveformData: String = "",
     val sortOrder: Int = 0
 )
 
@@ -114,26 +99,53 @@ data class MemoryEntry(
     val locationName: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val paperStyle: String = "DOTTED", // DOTTED or RULED
+    val paperStyle: String = "PLAIN",
     val blocks: List<MediaBlock> = emptyList()
 ) {
     val previewText: String
         get() = blocks.firstOrNull { it.type == BlockType.TEXT && it.content.isNotBlank() }?.content.orEmpty()
 
-    val heroPhotoRef: String?
+    val heroPhotoPath: String?
         get() = blocks.firstOrNull { it.type == BlockType.PHOTO && it.content.isNotBlank() }?.content
 
     val hasLocation: Boolean
         get() = latitude != null && longitude != null
 }
 
+data class MediaItem(
+    val id: String,
+    val type: MediaItemType,
+    val filePath: String,
+    val thumbnailPath: String? = null,
+    val caption: String = "",
+    val takenAt: Long,
+    val importedAt: Long,
+    val durationMs: Long = 0L,
+    val sizeBytes: Long = 0L,
+    val locationName: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val notebookId: String? = null
+)
+
+data class MapPin(
+    val id: String,
+    val title: String,
+    val note: String = "",
+    val placeName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val createdAt: Long,
+    val notebookId: String? = null,
+    val mediaItemId: String? = null
+)
+
 data class StorageStats(
     val notebookCount: Int = 0,
     val entryCount: Int = 0,
     val photoCount: Int = 0,
     val videoCount: Int = 0,
-    val audioCount: Int = 0,
-    val mappedCount: Int = 0,
+    val pinCount: Int = 0,
     val dbBytes: Long = 0L,
     val mediaBytes: Long = 0L
 ) {
@@ -141,12 +153,10 @@ data class StorageStats(
 }
 
 enum class SuggestionKind {
-    PHRASE,
     LEARNED_WORD,
     LOCATION,
     TAG,
-    TEMPLATE,
-    MOOD
+    PHRASE
 }
 
 data class SmartSuggestion(
@@ -154,10 +164,7 @@ data class SmartSuggestion(
     val displayText: String,
     val insertText: String,
     val kind: SuggestionKind,
-    val badge: String? = null,
-    val triggerMoodId: String? = null,
     val triggerTag: String? = null,
-    val triggerWeather: String? = null,
     val isFullReplacement: Boolean = false
 )
 
@@ -170,8 +177,7 @@ data class GitHubReleaseInfo(
     val htmlUrl: String,
     val apkDownloadUrl: String?,
     val apkAssetName: String?,
-    val apkSizeBytes: Long,
-    val isSimulatedPreview: Boolean = false
+    val apkSizeBytes: Long
 )
 
 sealed class UpdateCheckState {
@@ -192,17 +198,15 @@ sealed class DownloadProgressState {
     data class ReadyToInstall(
         val filePath: String,
         val fileName: String,
-        val isSimulated: Boolean,
         val message: String
     ) : DownloadProgressState()
     data class Failed(val message: String) : DownloadProgressState()
 }
 
 data class AppSettings(
-    val isDarkTheme: Boolean = true,
-    val gitHubOwner: String = "perfect-memory-app",
-    val gitHubRepo: String = "perfect-memory-android",
+    val isDarkTheme: Boolean = false,
+    val gitHubOwner: String = "jadidvau",
+    val gitHubRepo: String = "My-Memory-",
     val autoCheckUpdates: Boolean = true,
-    val lastUpdateCheckMs: Long = 0L,
-    val cloudSyncEnabled: Boolean = false
+    val lastUpdateCheckMs: Long = 0L
 )

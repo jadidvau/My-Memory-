@@ -8,10 +8,8 @@ import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
 import com.example.data.service.GitHubUpdateService
 import com.example.data.service.LocalBackupService
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import org.osmdroid.config.Configuration
+import java.io.File
 
 class AppContainer(app: Application) {
     val database: PerfectMemoryDatabase = PerfectMemoryDatabase.getInstance(app)
@@ -27,14 +25,16 @@ class PerfectMemoryApp : Application() {
     lateinit var container: AppContainer
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
-        // Ensure sample notebooks are seeded immediately even before first DB read finishes
-        appScope.launch {
-            PerfectMemoryDatabase.seedInitialData(container.database)
+        // Configure osmdroid tile cache strictly inside app cache (zero storage permissions)
+        val osmBase = File(cacheDir, "osmdroid").apply { mkdirs() }
+        val osmTiles = File(osmBase, "tiles").apply { mkdirs() }
+        Configuration.getInstance().apply {
+            userAgentValue = packageName
+            osmdroidBasePath = osmBase
+            osmdroidTileCache = osmTiles
         }
+        container = AppContainer(this)
     }
 }

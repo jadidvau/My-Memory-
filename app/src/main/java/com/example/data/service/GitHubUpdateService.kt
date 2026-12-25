@@ -7,7 +7,6 @@ import androidx.core.content.FileProvider
 import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -19,11 +18,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
-/**
- * Clean platform hook for launching an Android APK update installer or opening the release page.
- * For Google Play builds, opens the GitHub release URL directly in the browser without
- * declaring the restricted REQUEST_INSTALL_PACKAGES permission.
- */
 interface ApkInstallerHook {
     fun launchUpdateInstall(context: Context, release: GitHubReleaseInfo, apkFile: File?): Result<String>
 }
@@ -35,9 +29,6 @@ class DefaultApkInstallerHook : ApkInstallerHook {
         apkFile: File?
     ): Result<String> {
         return try {
-            if (release.isSimulatedPreview) {
-                return Result.success("Preview complete! On real GitHub releases, this hook hands the downloaded APK to the Android Package Installer via FileProvider while preserving all Room local memories.")
-            }
             if (apkFile != null && apkFile.exists()) {
                 val contentUri = FileProvider.getUriForFile(
                     context,
@@ -51,15 +42,14 @@ class DefaultApkInstallerHook : ApkInstallerHook {
                 }
                 if (installIntent.resolveActivity(context.packageManager) != null) {
                     context.startActivity(installIntent)
-                    return Result.success("Opening Android installer for ${release.tagName}…")
+                    return Result.success("Opening Android installer for ${release.tagName}")
                 }
             }
-            // Fallback to opening the GitHub Release page in the system browser
             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(browserIntent)
-            Result.success("Opened GitHub release ${release.tagName} in browser.")
+            Result.success("Opened release ${release.tagName}")
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -79,10 +69,9 @@ class GitHubUpdateService(
         repo: String,
         currentVersion: String
     ): Result<Pair<GitHubReleaseInfo?, Boolean>> = withContext(Dispatchers.IO) {
-        if (owner.isBlank() || repo.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Please configure GitHub owner and repository in Settings."))
-        }
-        val url = "https://api.github.com/repos/$owner/$repo/releases/latest"
+        val cleanOwner = owner.trim().ifBlank { "jadidvau" }
+        val cleanRepo = repo.trim().ifBlank { "My-Memory-" }
+        val url = "https://api.github.com/repos/$cleanOwner/$cleanRepo/releases/latest"
         try {
             val request = Request.Builder()
                 .url(url)
@@ -93,22 +82,22 @@ class GitHubUpdateService(
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val reason = when (response.code) {
-                        404 -> "Repository or release not found ($owner/$repo)."
-                        403 -> "GitHub API rate limit reached. Try again shortly."
-                        else -> "GitHub returned HTTP ${response.code}."
+                        404 -> "No published release found yet."
+                        403 -> "GitHub API rate limit reached."
+                        else -> "HTTP ${response.code}"
                     }
                     return@withContext Result.failure(IllegalStateException(reason))
                 }
                 val body = response.body?.string() ?: return@withContext Result.failure(
-                    IllegalStateException("Empty response from GitHub Releases.")
+                    IllegalStateException("Empty response from GitHub.")
                 )
                 val json = JSONObject(body)
                 val tagName = json.optString("tag_name", "v0.0.0")
                 val versionClean = normalizeVersion(tagName)
-                val name = json.optString("name").ifBlank { "Perfect Memory $tagName" }
-                val notes = json.optString("body").ifBlank { "Bug fixes and journal polish." }
+                val name = json.optString("name").ifBlank { "Release $tagName" }
+                val notes = json.optString("body").ifBlank { "Maintenance update." }
                 val publishedAt = json.optString("published_at", "").take(10)
-                val htmlUrl = json.optString("html_url", "https://github.com/$owner/$repo/releases")
+                val htmlUrl = json.optString("html_url", "https://github.com/$cleanOwner/$cleanRepo/releases")
 
                 var apkUrl: String? = null
                 var apkName: String? = null
@@ -136,16 +125,13 @@ class GitHubUpdateService(
                     htmlUrl = htmlUrl,
                     apkDownloadUrl = apkUrl,
                     apkAssetName = apkName,
-                    apkSizeBytes = apkSize,
-                    isSimulatedPreview = false
+                    apkSizeBytes = apkSize
                 )
                 val hasNewer = isNewerSemanticVersion(versionClean, normalizeVersion(currentVersion))
                 Result.success(release to hasNewer)
             }
-        } catch (e: Exception) {
-            Result.failure(
-                IllegalStateException("Unable to reach GitHub. You are offline or the host is unreachable.")
-            )
+        } catch (_: Exception) {
+            Result.failure(IllegalStateException("Offline or unable to reach GitHub."))
         }
     }
 
@@ -153,39 +139,9 @@ class GitHubUpdateService(
         context: Context,
         release: GitHubReleaseInfo
     ): Flow<DownloadProgressState> = flow {
-        if (release.isSimulatedPreview) {
-            val totalBytes = release.apkSizeBytes.coerceAtLeast(18_450_000L)
-            var downloaded = 0L
-            val steps = 20
-            for (step in 1..steps) {
-                delay(110)
-                downloaded = (totalBytes * step) / steps
-                emit(
-                    DownloadProgressState.Downloading(
-                        bytesDownloaded = downloaded,
-                        totalBytes = totalBytes,
-                        progressFraction = step.toFloat() / steps.toFloat()
-                    )
-                )
-            }
-            emit(
-                DownloadProgressState.ReadyToInstall(
-                    filePath = "",
-                    fileName = release.apkAssetName ?: "perfect-memory-${release.tagName}.apk",
-                    isSimulated = true,
-                    message = "Download preview complete! Ready to hand off to Android installer."
-                )
-            )
-            return@flow
-        }
-
         val url = release.apkDownloadUrl
         if (url.isNullOrBlank()) {
-            emit(
-                DownloadProgressState.Failed(
-                    "This release has no attached .apk asset. Open the GitHub release page to view files."
-                )
-            )
+            emit(DownloadProgressState.Failed("No .apk asset attached to ${release.tagName}."))
             return@flow
         }
 
@@ -224,9 +180,7 @@ class GitHubUpdateService(
                                 lastEmit = now
                                 val fraction = if (totalBytes > 0L) {
                                     (totalRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
+                                } else 0f
                                 emit(
                                     DownloadProgressState.Downloading(
                                         bytesDownloaded = totalRead,
@@ -243,8 +197,7 @@ class GitHubUpdateService(
                     DownloadProgressState.ReadyToInstall(
                         filePath = destFile.absolutePath,
                         fileName = destFile.name,
-                        isSimulated = false,
-                        message = "APK verified & saved in cache. Ready to install!"
+                        message = "Downloaded ${destFile.name}. Ready to install."
                     )
                 )
             }
@@ -257,19 +210,6 @@ class GitHubUpdateService(
         val file = filePath?.takeIf { it.isNotBlank() }?.let { File(it) }
         return installerHook.launchUpdateInstall(context, release, file)
     }
-
-    fun buildPreviewRelease(): GitHubReleaseInfo = GitHubReleaseInfo(
-        tagName = "v1.2.0",
-        versionClean = "1.2.0",
-        releaseTitle = "Monsoon Paper & Faster Map Pins",
-        changelog = "• Added animated golden paper turn transitions\n• Improved Bangla & Banglish word ranking engine\n• Faster voice note waveform decoding\n• Bug fixes and battery optimization",
-        publishedAt = "2026-12-20",
-        htmlUrl = "https://github.com/perfect-memory-app/perfect-memory-android/releases",
-        apkDownloadUrl = null,
-        apkAssetName = "perfect-memory-v1.2.0.apk",
-        apkSizeBytes = 18_450_000L,
-        isSimulatedPreview = true
-    )
 
     companion object {
         fun normalizeVersion(raw: String): String {

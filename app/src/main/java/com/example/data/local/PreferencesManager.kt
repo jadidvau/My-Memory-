@@ -25,12 +25,11 @@ class PreferencesManager(private val context: Context) {
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
-            isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
-            gitHubOwner = prefs[Keys.GITHUB_OWNER] ?: "perfect-memory-app",
-            gitHubRepo = prefs[Keys.GITHUB_REPO] ?: "perfect-memory-android",
+            isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: false,
+            gitHubOwner = prefs[Keys.GITHUB_OWNER] ?: "jadidvau",
+            gitHubRepo = prefs[Keys.GITHUB_REPO] ?: "My-Memory-",
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK] ?: 0L,
-            cloudSyncEnabled = false
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK] ?: 0L
         )
     }
 

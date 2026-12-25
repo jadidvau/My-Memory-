@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NotebookDao {
-    @Query("SELECT * FROM notebooks ORDER BY sortOrder ASC, createdAt ASC")
+    @Query("SELECT * FROM notebooks ORDER BY sortOrder ASC, createdAt DESC")
     fun observeAll(): Flow<List<NotebookEntity>>
 
-    @Query("SELECT * FROM notebooks ORDER BY sortOrder ASC, createdAt ASC")
+    @Query("SELECT * FROM notebooks ORDER BY sortOrder ASC, createdAt DESC")
     suspend fun getAll(): List<NotebookEntity>
 
     @Query("SELECT * FROM notebooks WHERE id = :id LIMIT 1")
@@ -39,9 +39,6 @@ interface MemoryDao {
     @Query("SELECT * FROM memories ORDER BY createdAt DESC")
     suspend fun getAll(): List<MemoryEntryEntity>
 
-    @Query("SELECT * FROM memories WHERE notebookId = :notebookId ORDER BY createdAt DESC")
-    fun observeByNotebook(notebookId: String): Flow<List<MemoryEntryEntity>>
-
     @Query("SELECT * FROM memories WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): MemoryEntryEntity?
 
@@ -66,9 +63,6 @@ interface MediaBlockDao {
     @Query("SELECT * FROM media_blocks ORDER BY sortOrder ASC")
     suspend fun getAll(): List<MediaBlockEntity>
 
-    @Query("SELECT * FROM media_blocks WHERE entryId = :entryId ORDER BY sortOrder ASC")
-    suspend fun getByEntry(entryId: String): List<MediaBlockEntity>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(blocks: List<MediaBlockEntity>)
 
@@ -78,15 +72,55 @@ interface MediaBlockDao {
     @Transaction
     suspend fun replaceForEntry(entryId: String, blocks: List<MediaBlockEntity>) {
         deleteByEntry(entryId)
-        if (blocks.isNotEmpty()) {
-            upsertAll(blocks)
-        }
+        if (blocks.isNotEmpty()) upsertAll(blocks)
     }
 }
 
 @Dao
+interface MediaItemDao {
+    @Query("SELECT * FROM media_items WHERE type = :type ORDER BY takenAt DESC, importedAt DESC")
+    fun observeByType(type: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items ORDER BY takenAt DESC, importedAt DESC")
+    fun observeAll(): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items ORDER BY takenAt DESC, importedAt DESC")
+    suspend fun getAll(): List<MediaItemEntity>
+
+    @Query("SELECT * FROM media_items WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): MediaItemEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: MediaItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<MediaItemEntity>)
+
+    @Query("DELETE FROM media_items WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface MapPinDao {
+    @Query("SELECT * FROM map_pins ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<MapPinEntity>>
+
+    @Query("SELECT * FROM map_pins ORDER BY createdAt DESC")
+    suspend fun getAll(): List<MapPinEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(pin: MapPinEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(pins: List<MapPinEntity>)
+
+    @Query("DELETE FROM map_pins WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
 interface LearnedWordDao {
-    @Query("SELECT * FROM learned_words ORDER BY frequency DESC, lastUsedAt DESC LIMIT 120")
+    @Query("SELECT * FROM learned_words ORDER BY frequency DESC, lastUsedAt DESC LIMIT 150")
     fun observeTopWords(): Flow<List<LearnedWordEntity>>
 
     @Query("SELECT * FROM learned_words WHERE word = :word LIMIT 1")

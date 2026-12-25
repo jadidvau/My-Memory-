@@ -17,8 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -50,22 +49,20 @@ fun WaveformBars(
     modifier: Modifier = Modifier
 ) {
     val bars = remember(amplitudes) {
-        if (amplitudes.isEmpty()) List(26) { i -> 0.22f + ((i * 7) % 5) * 0.14f }
+        if (amplitudes.isEmpty()) List(26) { i -> 0.2f + ((i * 5) % 4) * 0.16f }
         else amplitudes
     }
-    Canvas(modifier = modifier.height(34.dp)) {
+    Canvas(modifier = modifier.height(28.dp)) {
         val count = bars.size
-        val gap = 3.dp.toPx()
+        val gap = 2.5.dp.toPx()
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2.dp.toPx())
         bars.forEachIndexed { idx, amp ->
             val ratio = idx.toFloat() / count.toFloat()
             val color = if (ratio <= progressFraction) activeColor else inactiveColor
-            val barHeight = (amp.coerceIn(0.12f, 1f) * size.height).coerceAtLeast(4.dp.toPx())
-            val left = idx * (barWidth + gap)
-            val top = (size.height - barHeight) / 2f
+            val barHeight = (amp.coerceIn(0.14f, 1f) * size.height).coerceAtLeast(3.dp.toPx())
             drawRoundRect(
                 color = color,
-                topLeft = Offset(left, top),
+                topLeft = Offset(idx * (barWidth + gap), (size.height - barHeight) / 2f),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
@@ -86,60 +83,47 @@ fun AudioVoiceNoteCard(
     onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val journalPalette = LocalJournalPalette.current
+    val palette = LocalJournalPalette.current
     val amplitudes = remember(waveformCsv) {
         waveformCsv.split(",")
             .mapNotNull { it.trim().toFloatOrNull() }
-            .ifEmpty { List(26) { i -> 0.25f + ((i * 5) % 6) * 0.12f } }
+            .ifEmpty { List(26) { i -> 0.22f + ((i * 5) % 5) * 0.14f } }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(journalPalette.goldWash)
-            .border(1.dp, journalPalette.goldAccent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.subtleSurface)
+            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .background(journalPalette.goldAccent)
+                .background(palette.accent)
                 .clickable(onClick = onTogglePlay),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "Pause voice note" else "Play voice note",
+                contentDescription = if (isPlaying) "Pause audio" else "Play audio",
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
-
         Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = journalPalette.goldAccent,
-                    modifier = Modifier.size(14.dp)
-                )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = caption.ifBlank { "Voice Memo" },
+                    text = caption.ifBlank { "Voice Note" },
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = formatDuration(durationMs),
                     fontFamily = InterFontFamily,
@@ -147,46 +131,35 @@ fun AudioVoiceNoteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
             WaveformBars(
                 amplitudes = amplitudes,
                 progressFraction = if (isPlaying || progressFraction > 0f) progressFraction else 0f,
-                activeColor = journalPalette.goldAccent,
-                inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                activeColor = palette.accent,
+                inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
                 modifier = Modifier.fillMaxWidth()
             )
         }
-
         Spacer(modifier = Modifier.width(8.dp))
-
-        // Speed toggle pill with safe 48dp minimum touch target
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, journalPalette.goldAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .border(1.dp, palette.hairline, RoundedCornerShape(8.dp))
                 .clickable(onClick = onCycleSpeed)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 7.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "${if (playbackSpeed == 1.0f || playbackSpeed == 2.0f) "%.0f".format(playbackSpeed) else playbackSpeed}x",
                 fontFamily = InterFontFamily,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = journalPalette.goldAccent
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
-
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove voice note",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+                Icon(Icons.Outlined.Delete, contentDescription = "Remove voice note", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
             }
         }
     }

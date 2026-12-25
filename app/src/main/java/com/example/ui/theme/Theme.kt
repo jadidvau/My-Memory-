@@ -19,113 +19,90 @@ import androidx.core.view.WindowCompat
 @Immutable
 data class JournalPalette(
     val isDark: Boolean,
-    val goldAccent: Color,
-    val goldBright: Color,
-    val goldWash: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val hairline: Color,
     val paperSurface: Color,
     val paperDot: Color,
     val ruledLine: Color,
-    val spineShadow: Color,
-    val glassBarBg: Color,
-    val glassBarBorder: Color,
-    val positiveGreen: Color,
-    val warmCoral: Color,
-    val polaroidFrame: Color,
-    val polaroidCaption: Color
+    val positive: Color,
+    val subtleSurface: Color
 )
 
 private val DarkJournalPalette = JournalPalette(
     isDark = true,
-    goldAccent = WarmGold,
-    goldBright = WarmGoldBright,
-    goldWash = GoldWashDark,
-    paperSurface = MidnightPaper,
-    paperDot = DarkPaperDot,
-    ruledLine = Color(0x1EEAC87B),
-    spineShadow = DarkSpineShadow,
-    glassBarBg = Color(0xDF101C2F),
-    glassBarBorder = Color(0x45DAB462),
-    positiveGreen = DarkSage,
-    warmCoral = DarkTerracotta,
-    polaroidFrame = Color(0xFFF4EDE0),
-    polaroidCaption = Color(0xFF3A2F24)
+    accent = DarkAccent,
+    accentSoft = DarkAccentSoft,
+    hairline = DarkHairline,
+    paperSurface = DarkSlateSurface,
+    paperDot = Color(0x1EC5A367),
+    ruledLine = Color(0x14F2EFE9),
+    positive = DarkPositive,
+    subtleSurface = DarkSubtleSurface
 )
 
 private val LightJournalPalette = JournalPalette(
     isDark = false,
-    goldAccent = AntiqueGold,
-    goldBright = AntiqueGoldBright,
-    goldWash = GoldWashLight,
-    paperSurface = IvoryPaper,
-    paperDot = LightPaperDot,
-    ruledLine = Color(0x1E8C6D46),
-    spineShadow = LightSpineShadow,
-    glassBarBg = Color(0xE8FCF8F0),
-    glassBarBorder = Color(0x449C6F20),
-    positiveGreen = LightSage,
-    warmCoral = LightTerracotta,
-    polaroidFrame = Color(0xFFFFFFFF),
-    polaroidCaption = Color(0xFF423426)
+    accent = LightAccent,
+    accentSoft = LightAccentSoft,
+    hairline = LightHairline,
+    paperSurface = LightCardSurface,
+    paperDot = Color(0x1E8C6A3F),
+    ruledLine = Color(0x141C1917),
+    positive = LightPositive,
+    subtleSurface = LightSubtleSurface
 )
 
-val LocalJournalPalette = staticCompositionLocalOf { DarkJournalPalette }
+val LocalJournalPalette = staticCompositionLocalOf { LightJournalPalette }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = WarmGold,
-    onPrimary = MidnightVoid,
-    primaryContainer = Color(0xFF382C13),
-    onPrimaryContainer = WarmGoldBright,
-    secondary = DarkSage,
-    onSecondary = MidnightVoid,
-    secondaryContainer = Color(0xFF1C3028),
-    onSecondaryContainer = Color(0xFFCDE6D5),
-    tertiary = DarkTerracotta,
-    onTertiary = MidnightVoid,
-    background = MidnightNavy,
-    onBackground = CreamInk,
-    surface = MidnightSurface,
-    onSurface = CreamInk,
-    surfaceVariant = MidnightCardHigh,
-    onSurfaceVariant = CreamInkMuted,
-    outline = NavyDivider,
-    outlineVariant = Color(0xFF1C2E47),
-    error = Color(0xFFEB7D70),
-    onError = MidnightVoid
+    primary = DarkAccent,
+    onPrimary = Color(0xFF14110B),
+    primaryContainer = DarkSubtleSurface,
+    onPrimaryContainer = DarkAccent,
+    secondary = DarkPositive,
+    onSecondary = Color(0xFF0E1410),
+    background = DarkObsidianBg,
+    onBackground = DarkInk,
+    surface = DarkSlateSurface,
+    onSurface = DarkInk,
+    surfaceVariant = DarkSubtleSurface,
+    onSurfaceVariant = DarkInkMuted,
+    outline = DarkHairline,
+    outlineVariant = Color(0xFF1E232B),
+    error = DarkDanger,
+    onError = Color.White
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = AntiqueGold,
-    onPrimary = IvoryPaper,
-    primaryContainer = Color(0xFFF1E1BE),
-    onPrimaryContainer = Color(0xFF3D2806),
-    secondary = LightSage,
-    onSecondary = IvoryPaper,
-    secondaryContainer = Color(0xFFDCEBE0),
-    onSecondaryContainer = Color(0xFF1B3A26),
-    tertiary = LightTerracotta,
-    onTertiary = IvoryPaper,
-    background = IvoryCanvas,
-    onBackground = EspressoInk,
-    surface = IvoryPaper,
-    onSurface = EspressoInk,
-    surfaceVariant = IvoryLinen,
-    onSurfaceVariant = EspressoMuted,
-    outline = IvoryDivider,
-    outlineVariant = Color(0xFFE7DDD0),
-    error = Color(0xFFB43F34),
-    onError = IvoryPaper
+    primary = LightAccent,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = LightSubtleSurface,
+    onPrimaryContainer = LightInk,
+    secondary = LightPositive,
+    onSecondary = Color.White,
+    background = LightPaperBg,
+    onBackground = LightInk,
+    surface = LightCardSurface,
+    onSurface = LightInk,
+    surfaceVariant = LightSubtleSurface,
+    onSurfaceVariant = LightInkMuted,
+    outline = LightHairline,
+    outlineVariant = Color(0xFFEDE8DF),
+    error = LightDanger,
+    onError = Color.White
 )
 
 val JournalShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 @Composable
 fun PerfectMemoryTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

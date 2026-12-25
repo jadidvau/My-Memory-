@@ -3,7 +3,9 @@ package com.example.data.service
 import android.content.Context
 import android.net.Uri
 import com.example.data.local.LearnedWordEntity
+import com.example.data.local.MapPinEntity
 import com.example.data.local.MediaBlockEntity
+import com.example.data.local.MediaItemEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.PerfectMemoryDatabase
@@ -15,7 +17,8 @@ import org.json.JSONObject
 data class BackupImportResult(
     val notebooksImported: Int,
     val entriesImported: Int,
-    val blocksImported: Int
+    val mediaItemsImported: Int,
+    val pinsImported: Int
 )
 
 class LocalBackupService(
@@ -27,11 +30,13 @@ class LocalBackupService(
             val notebooks = db.notebookDao().getAll()
             val memories = db.memoryDao().getAll()
             val blocks = db.mediaBlockDao().getAll()
+            val mediaItems = db.mediaItemDao().getAll()
+            val pins = db.mapPinDao().getAll()
             val words = db.learnedWordDao().getAll()
 
             val root = JSONObject().apply {
                 put("app", "Perfect Memory")
-                put("schemaVersion", 1)
+                put("schemaVersion", 2)
                 put("exportedAt", System.currentTimeMillis())
 
                 put("notebooks", JSONArray().apply {
@@ -76,10 +81,45 @@ class LocalBackupService(
                             put("type", b.type)
                             put("content", b.content)
                             put("caption", b.caption)
-                            put("isPolaroid", b.isPolaroid)
                             put("durationMs", b.durationMs)
                             put("waveformData", b.waveformData)
                             put("sortOrder", b.sortOrder)
+                        })
+                    }
+                })
+
+                put("mediaItems", JSONArray().apply {
+                    mediaItems.forEach { item ->
+                        put(JSONObject().apply {
+                            put("id", item.id)
+                            put("type", item.type)
+                            put("filePath", item.filePath)
+                            put("thumbnailPath", item.thumbnailPath ?: JSONObject.NULL)
+                            put("caption", item.caption)
+                            put("takenAt", item.takenAt)
+                            put("importedAt", item.importedAt)
+                            put("durationMs", item.durationMs)
+                            put("sizeBytes", item.sizeBytes)
+                            put("locationName", item.locationName ?: JSONObject.NULL)
+                            put("latitude", item.latitude ?: JSONObject.NULL)
+                            put("longitude", item.longitude ?: JSONObject.NULL)
+                            put("notebookId", item.notebookId ?: JSONObject.NULL)
+                        })
+                    }
+                })
+
+                put("mapPins", JSONArray().apply {
+                    pins.forEach { p ->
+                        put(JSONObject().apply {
+                            put("id", p.id)
+                            put("title", p.title)
+                            put("note", p.note)
+                            put("placeName", p.placeName)
+                            put("latitude", p.latitude)
+                            put("longitude", p.longitude)
+                            put("createdAt", p.createdAt)
+                            put("notebookId", p.notebookId ?: JSONObject.NULL)
+                            put("mediaItemId", p.mediaItemId ?: JSONObject.NULL)
                         })
                     }
                 })
@@ -98,9 +138,9 @@ class LocalBackupService(
             context.contentResolver.openOutputStream(uri)?.use { stream ->
                 stream.write(root.toString(2).toByteArray(Charsets.UTF_8))
                 stream.flush()
-            } ?: return@withContext Result.failure(IllegalStateException("Could not open backup destination."))
+            } ?: return@withContext Result.failure(IllegalStateException("Could not open export file."))
 
-            Result.success("Exported ${notebooks.size} notebooks & ${memories.size} memories.")
+            Result.success("Exported ${notebooks.size} notebooks, ${memories.size} entries, ${mediaItems.size} media, ${pins.size} pins.")
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -116,6 +156,8 @@ class LocalBackupService(
             val notebooksJson = root.optJSONArray("notebooks") ?: JSONArray()
             val memoriesJson = root.optJSONArray("memories") ?: JSONArray()
             val blocksJson = root.optJSONArray("mediaBlocks") ?: JSONArray()
+            val mediaItemsJson = root.optJSONArray("mediaItems") ?: JSONArray()
+            val pinsJson = root.optJSONArray("mapPins") ?: JSONArray()
             val wordsJson = root.optJSONArray("learnedWords") ?: JSONArray()
 
             val notebooks = buildList {
@@ -126,7 +168,7 @@ class LocalBackupService(
                             id = o.getString("id"),
                             title = o.getString("title"),
                             subtitle = o.optString("subtitle", ""),
-                            coverHex = o.optString("coverHex", "#1A2E4C"),
+                            coverHex = o.optString("coverHex", "#2B2D33"),
                             iconName = o.optString("iconName", "BOOK"),
                             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                             sortOrder = o.optInt("sortOrder", i)
@@ -142,17 +184,17 @@ class LocalBackupService(
                         MemoryEntryEntity(
                             id = o.getString("id"),
                             notebookId = o.getString("notebookId"),
-                            title = o.optString("title", "Untitled Memory"),
+                            title = o.optString("title", "Untitled"),
                             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                             updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                            moodId = o.optString("moodId", "joy"),
-                            weatherLabel = o.optString("weatherLabel", "☀️ Golden Hour"),
+                            moodId = o.optString("moodId", "calm"),
+                            weatherLabel = o.optString("weatherLabel", ""),
                             tagsCsv = o.optString("tagsCsv", ""),
                             isFavorite = o.optBoolean("isFavorite", false),
                             locationName = if (o.isNull("locationName")) null else o.optString("locationName"),
                             latitude = if (o.isNull("latitude")) null else o.optDouble("latitude"),
                             longitude = if (o.isNull("longitude")) null else o.optDouble("longitude"),
-                            paperStyle = o.optString("paperStyle", "DOTTED")
+                            paperStyle = o.optString("paperStyle", "PLAIN")
                         )
                     )
                 }
@@ -168,10 +210,51 @@ class LocalBackupService(
                             type = o.optString("type", "TEXT"),
                             content = o.optString("content", ""),
                             caption = o.optString("caption", ""),
-                            isPolaroid = o.optBoolean("isPolaroid", true),
                             durationMs = o.optLong("durationMs", 0L),
                             waveformData = o.optString("waveformData", ""),
                             sortOrder = o.optInt("sortOrder", i)
+                        )
+                    )
+                }
+            }
+
+            val mediaItems = buildList {
+                for (i in 0 until mediaItemsJson.length()) {
+                    val o = mediaItemsJson.getJSONObject(i)
+                    add(
+                        MediaItemEntity(
+                            id = o.getString("id"),
+                            type = o.optString("type", "PHOTO"),
+                            filePath = o.getString("filePath"),
+                            thumbnailPath = if (o.isNull("thumbnailPath")) null else o.optString("thumbnailPath"),
+                            caption = o.optString("caption", ""),
+                            takenAt = o.optLong("takenAt", System.currentTimeMillis()),
+                            importedAt = o.optLong("importedAt", System.currentTimeMillis()),
+                            durationMs = o.optLong("durationMs", 0L),
+                            sizeBytes = o.optLong("sizeBytes", 0L),
+                            locationName = if (o.isNull("locationName")) null else o.optString("locationName"),
+                            latitude = if (o.isNull("latitude")) null else o.optDouble("latitude"),
+                            longitude = if (o.isNull("longitude")) null else o.optDouble("longitude"),
+                            notebookId = if (o.isNull("notebookId")) null else o.optString("notebookId")
+                        )
+                    )
+                }
+            }
+
+            val pins = buildList {
+                for (i in 0 until pinsJson.length()) {
+                    val o = pinsJson.getJSONObject(i)
+                    add(
+                        MapPinEntity(
+                            id = o.getString("id"),
+                            title = o.optString("title", "Pinned Location"),
+                            note = o.optString("note", ""),
+                            placeName = o.optString("placeName", ""),
+                            latitude = o.getDouble("latitude"),
+                            longitude = o.getDouble("longitude"),
+                            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                            notebookId = if (o.isNull("notebookId")) null else o.optString("notebookId"),
+                            mediaItemId = if (o.isNull("mediaItemId")) null else o.optString("mediaItemId")
                         )
                     )
                 }
@@ -193,11 +276,13 @@ class LocalBackupService(
             if (notebooks.isNotEmpty()) db.notebookDao().upsertAll(notebooks)
             if (memories.isNotEmpty()) db.memoryDao().upsertAll(memories)
             if (blocks.isNotEmpty()) db.mediaBlockDao().upsertAll(blocks)
+            if (mediaItems.isNotEmpty()) db.mediaItemDao().upsertAll(mediaItems)
+            if (pins.isNotEmpty()) db.mapPinDao().upsertAll(pins)
             if (words.isNotEmpty()) db.learnedWordDao().upsertAll(words)
 
-            Result.success(BackupImportResult(notebooks.size, memories.size, blocks.size))
+            Result.success(BackupImportResult(notebooks.size, memories.size, mediaItems.size, pins.size))
         } catch (e: Exception) {
-            Result.failure(IllegalArgumentException("Invalid backup file format: ${e.localizedMessage}"))
+            Result.failure(IllegalArgumentException("Invalid backup file: ${e.localizedMessage}"))
         }
     }
 }

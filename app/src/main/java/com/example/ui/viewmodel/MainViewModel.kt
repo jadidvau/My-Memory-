@@ -10,11 +10,12 @@ import com.example.data.local.LearnedWordEntity
 import com.example.data.model.AppSettings
 import com.example.data.model.DownloadProgressState
 import com.example.data.model.GitHubReleaseInfo
+import com.example.data.model.MapPin
+import com.example.data.model.MediaItem
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.UpdateCheckState
-import com.example.ui.components.DateFormatters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allEntries: StateFlow<List<MemoryEntry>> = repo.entriesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val photos: StateFlow<List<MediaItem>> = repo.photosFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val videos: StateFlow<List<MediaItem>> = repo.videosFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val mapPins: StateFlow<List<MapPin>> = repo.mapPinsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val learnedWords: StateFlow<List<LearnedWordEntity>> = repo.learnedWordsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -47,9 +57,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
-    private val _activeFilterTag = MutableStateFlow<String?>(null)
-    val activeFilterTag: StateFlow<String?> = _activeFilterTag.asStateFlow()
 
     private val _storageStats = MutableStateFlow(StorageStats())
     val storageStats: StateFlow<StorageStats> = _storageStats.asStateFlow()
@@ -66,58 +73,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _sparkleEvent = MutableStateFlow(0L)
-    val sparkleEvent: StateFlow<Long> = _sparkleEvent.asStateFlow()
+    private val _isImportingMedia = MutableStateFlow(false)
+    val isImportingMedia: StateFlow<Boolean> = _isImportingMedia.asStateFlow()
 
     val currentAppVersion: String = BuildConfig.VERSION_NAME
 
-    val throwbackEntry: StateFlow<MemoryEntry?> = allEntries
-        .combine(_searchQuery) { entries, _ ->
-            if (entries.isEmpty()) return@combine null
-            entries.firstOrNull { DateFormatters.isSameMonthAndDay(it.createdAt) }
-                ?: entries.firstOrNull { it.isFavorite }
-                ?: entries.first()
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
     val allTags: StateFlow<List<String>> = allEntries
-        .combine(_activeFilterTag) { entries, _ ->
-            val dynamic = entries.flatMap { it.tags }
-            (dynamic + listOf("#Campus", "#Tour", "#Friends", "#Hangout")).distinct().take(12)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf("#Campus", "#Tour", "#Friends", "#Hangout"))
-
-    val savedPlaces: StateFlow<List<String>> = allEntries
         .combine(_searchQuery) { entries, _ ->
-            entries.mapNotNull { it.locationName?.takeIf { n -> n.isNotBlank() } }.distinct()
+            entries.flatMap { it.tags }.distinct().take(20)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savedPlaces: StateFlow<List<String>> = combine(allEntries, mapPins) { entries, pins ->
+        (entries.mapNotNull { it.locationName } + pins.map { it.placeName })
+            .filter { it.isNotBlank() }
+            .distinct()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredEntries: StateFlow<List<MemoryEntry>> = combine(
         allEntries,
         notebooks,
-        _searchQuery,
-        _activeFilterTag
-    ) { entries, nbs, query, tag ->
+        _searchQuery
+    ) { entries, nbs, query ->
         val nbTitleById = nbs.associate { it.id to it.title.lowercase() }
         val q = query.trim().lowercase()
-        entries.filter { entry ->
-            val matchesTag = tag == null || entry.tags.any { it.equals(tag, ignoreCase = true) }
-            val matchesQuery = q.isEmpty() ||
-                entry.title.lowercase().contains(q) ||
+        if (q.isEmpty()) emptyList()
+        else entries.filter { entry ->
+            entry.title.lowercase().contains(q) ||
                 entry.previewText.lowercase().contains(q) ||
                 entry.tags.any { it.lowercase().contains(q) } ||
                 (entry.locationName?.lowercase()?.contains(q) == true) ||
                 (nbTitleById[entry.notebookId]?.contains(q) == true)
-            matchesTag && matchesQuery
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val mappedEntries: StateFlow<List<MemoryEntry>> = allEntries
-        .combine(_searchQuery) { entries, _ ->
-            entries.filter { it.hasLocation }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         refreshStorageStats()
@@ -129,35 +117,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setSearchQuery(q: String) {
-        _searchQuery.value = q
-    }
-
-    fun toggleFilterTag(tag: String?) {
-        _activeFilterTag.value = if (_activeFilterTag.value == tag) null else tag
-    }
-
-    fun clearToast() {
-        _toastMessage.value = null
-    }
-
-    fun showToast(message: String) {
-        _toastMessage.value = message
-    }
+    fun setSearchQuery(q: String) { _searchQuery.value = q }
+    fun clearToast() { _toastMessage.value = null }
+    fun showToast(message: String) { _toastMessage.value = message }
 
     fun toggleDarkTheme(isDark: Boolean) {
-        viewModelScope.launch {
-            prefs.setDarkTheme(isDark)
-        }
+        viewModelScope.launch { prefs.setDarkTheme(isDark) }
     }
 
-    fun saveNotebook(
-        title: String,
-        subtitle: String,
-        coverHex: String,
-        iconName: String,
-        existingId: String? = null
-    ) {
+    fun saveNotebook(title: String, subtitle: String, coverHex: String, iconName: String, existingId: String? = null) {
         if (title.isBlank()) return
         viewModelScope.launch {
             repo.saveNotebook(title, subtitle, coverHex, iconName, existingId)
@@ -170,7 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.deleteNotebook(id)
             refreshStorageStats()
-            _toastMessage.value = "Notebook removed."
+            _toastMessage.value = "Notebook deleted"
         }
     }
 
@@ -178,68 +146,128 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.saveMemoryEntry(entry)
             refreshStorageStats()
-            _sparkleEvent.value = System.currentTimeMillis()
-            _toastMessage.value = "Memory preserved in your journal ✨"
+            _toastMessage.value = "Entry saved"
             onSaved()
         }
     }
 
     fun toggleFavorite(entry: MemoryEntry) {
-        viewModelScope.launch {
-            repo.toggleFavorite(entry.id, entry.isFavorite)
-        }
+        viewModelScope.launch { repo.toggleFavorite(entry.id, entry.isFavorite) }
     }
 
     fun deleteMemory(entryId: String) {
         viewModelScope.launch {
             repo.deleteMemory(entryId)
             refreshStorageStats()
-            _toastMessage.value = "Page removed from notebook."
+            _toastMessage.value = "Entry deleted"
         }
     }
 
-    suspend fun copyMediaToLocal(uri: Uri, extension: String): Result<String> {
-        return repo.copyMediaToLocal(uri, extension)
+    // Real Photos & Videos Timeline actions
+    fun importPhotos(uris: List<Uri>, notebookId: String? = null) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _isImportingMedia.value = true
+            repo.importPhotos(uris, notebookId)
+                .onSuccess { count ->
+                    refreshStorageStats()
+                    _toastMessage.value = "Saved $count ${if (count == 1) "photo" else "photos"} offline"
+                }
+                .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to import photo" }
+            _isImportingMedia.value = false
+        }
+    }
+
+    fun importVideos(uris: List<Uri>, notebookId: String? = null) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _isImportingMedia.value = true
+            repo.importVideos(uris, notebookId)
+                .onSuccess { count ->
+                    refreshStorageStats()
+                    _toastMessage.value = "Saved $count ${if (count == 1) "video" else "videos"} offline"
+                }
+                .onFailure { _toastMessage.value = it.localizedMessage ?: "Failed to import video" }
+            _isImportingMedia.value = false
+        }
+    }
+
+    fun updateMediaItemMeta(item: MediaItem, caption: String, locationName: String?, notebookId: String?) {
+        viewModelScope.launch {
+            repo.updateMediaItemMeta(item, caption, locationName, notebookId)
+            _toastMessage.value = "Details updated"
+        }
+    }
+
+    fun deleteMediaItem(item: MediaItem) {
+        viewModelScope.launch {
+            repo.deleteMediaItem(item)
+            refreshStorageStats()
+            _toastMessage.value = "Removed from device storage"
+        }
+    }
+
+    // Real Map Pins
+    fun saveMapPin(
+        title: String,
+        note: String,
+        placeName: String,
+        latitude: Double,
+        longitude: Double,
+        notebookId: String? = null,
+        existingId: String? = null
+    ) {
+        viewModelScope.launch {
+            repo.saveMapPin(title, note, placeName, latitude, longitude, notebookId, existingId)
+            refreshStorageStats()
+            _toastMessage.value = if (existingId == null) "Pin saved" else "Pin updated"
+        }
+    }
+
+    fun deleteMapPin(pinId: String) {
+        viewModelScope.launch {
+            repo.deleteMapPin(pinId)
+            refreshStorageStats()
+            _toastMessage.value = "Pin removed"
+        }
+    }
+
+    suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> {
+        return repo.copyMediaFileForEditor(uri, isVideo)
     }
 
     fun refreshStorageStats() {
-        viewModelScope.launch {
-            _storageStats.value = repo.computeStorageStats()
-        }
+        viewModelScope.launch { _storageStats.value = repo.computeStorageStats() }
     }
 
     // Backup & Restore
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
-            val result = backupService.exportToUri(uri)
-            result.onSuccess { msg -> _toastMessage.value = msg }
-                .onFailure { err -> _toastMessage.value = "Export failed: ${err.localizedMessage}" }
+            backupService.exportToUri(uri)
+                .onSuccess { _toastMessage.value = it }
+                .onFailure { _toastMessage.value = "Export failed: ${it.localizedMessage}" }
         }
     }
 
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
-            val result = backupService.importFromUri(uri)
-            result.onSuccess { res ->
-                refreshStorageStats()
-                _toastMessage.value = "Restored ${res.notebooksImported} notebooks & ${res.entriesImported} memories."
-            }.onFailure { err ->
-                _toastMessage.value = err.localizedMessage ?: "Failed to import backup."
-            }
+            backupService.importFromUri(uri)
+                .onSuccess { res ->
+                    refreshStorageStats()
+                    _toastMessage.value = "Restored ${res.notebooksImported} notebooks, ${res.mediaItemsImported} media, ${res.pinsImported} pins"
+                }
+                .onFailure { _toastMessage.value = it.localizedMessage ?: "Import failed" }
         }
     }
 
-    // GitHub Smart Auto-Update
-    fun updateGitHubRepo(owner: String, repoName: String) {
+    // Real GitHub Releases Auto-Update (jadidvau/My-Memory-)
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { prefs.setAutoCheckUpdates(enabled) }
+    }
+
+    fun saveGitHubRepo(owner: String, repoName: String) {
         viewModelScope.launch {
             prefs.setGitHubRepository(owner, repoName)
-            _toastMessage.value = "Saved repository: $owner/$repoName"
-        }
-    }
-
-    fun setAutoCheckUpdates(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setAutoCheckUpdates(enabled)
         }
     }
 
@@ -258,22 +286,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _downloadState.value = DownloadProgressState.Idle
                 } else {
                     _updateCheckState.value = UpdateCheckState.UpToDate(currentAppVersion, now)
-                    if (!silent) _toastMessage.value = "You're on the latest version (v$currentAppVersion)."
+                    if (!silent) _toastMessage.value = "Up to date (v$currentAppVersion)"
                 }
             }.onFailure { err ->
                 if (!silent) {
-                    val msg = err.localizedMessage ?: "Could not check GitHub Releases."
+                    val msg = err.localizedMessage ?: "Could not check for updates."
                     _updateCheckState.value = UpdateCheckState.Error(msg)
                     _toastMessage.value = msg
+                } else {
+                    _updateCheckState.value = UpdateCheckState.Idle
                 }
             }
         }
-    }
-
-    fun previewUpdatePopup() {
-        val preview = updateService.buildPreviewRelease()
-        _downloadState.value = DownloadProgressState.Idle
-        _activeUpdatePopup.value = preview
     }
 
     fun dismissUpdatePopup() {
@@ -294,16 +318,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun installDownloadedUpdate(filePath: String?) {
         val release = _activeUpdatePopup.value ?: return
-        val result = updateService.triggerInstall(getApplication(), release, filePath)
-        result.onSuccess { msg ->
-            _toastMessage.value = msg
-            if (release.isSimulatedPreview) {
-                _activeUpdatePopup.value = null
-                _downloadState.value = DownloadProgressState.Idle
-            }
-        }.onFailure { err ->
-            _toastMessage.value = "Install hook failed: ${err.localizedMessage}"
-        }
+        updateService.triggerInstall(getApplication(), release, filePath)
+            .onSuccess { _toastMessage.value = it }
+            .onFailure { _toastMessage.value = "Install failed: ${it.localizedMessage}" }
     }
 
     override fun onCleared() {

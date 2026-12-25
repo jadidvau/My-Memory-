@@ -3,24 +3,31 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import com.example.data.local.LearnedWordEntity
+import com.example.data.local.MapPinEntity
 import com.example.data.local.MediaBlockEntity
+import com.example.data.local.MediaItemEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.PerfectMemoryDatabase
 import com.example.data.model.BlockType
+import com.example.data.model.MapPin
 import com.example.data.model.MediaBlock
+import com.example.data.model.MediaItem
+import com.example.data.model.MediaItemType
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.service.LocalOnlyStorageSyncService
+import com.example.data.service.LocationHelper
+import com.example.data.service.MediaImportHelper
 import com.example.data.service.SmartSuggestionEngine
 import com.example.data.service.StorageSyncService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 class MemoryRepository(
@@ -31,6 +38,8 @@ class MemoryRepository(
     private val notebookDao = db.notebookDao()
     private val memoryDao = db.memoryDao()
     private val blockDao = db.mediaBlockDao()
+    private val mediaItemDao = db.mediaItemDao()
+    private val mapPinDao = db.mapPinDao()
     private val wordDao = db.learnedWordDao()
 
     val entriesFlow: Flow<List<MemoryEntry>> = combine(
@@ -39,9 +48,7 @@ class MemoryRepository(
     ) { entries, blocks ->
         val blocksByEntry = blocks.groupBy { it.entryId }
         entries.map { entity ->
-            entity.toDomain(
-                blocksByEntry[entity.id].orEmpty().map { it.toDomain() }
-            )
+            entity.toDomain(blocksByEntry[entity.id].orEmpty().map { it.toDomain() })
         }
     }
 
@@ -61,11 +68,19 @@ class MemoryRepository(
                 createdAt = nb.createdAt,
                 sortOrder = nb.sortOrder,
                 entryCount = list.size,
-                favoriteCount = list.count { it.isFavorite },
                 lastUpdatedAt = list.maxOfOrNull { it.updatedAt } ?: nb.createdAt
             )
         }
     }
+
+    val photosFlow: Flow<List<MediaItem>> = mediaItemDao.observeByType(MediaItemType.PHOTO.name)
+        .map { list -> list.map { it.toDomain() } }
+
+    val videosFlow: Flow<List<MediaItem>> = mediaItemDao.observeByType(MediaItemType.VIDEO.name)
+        .map { list -> list.map { it.toDomain() } }
+
+    val mapPinsFlow: Flow<List<MapPin>> = mapPinDao.observeAll()
+        .map { list -> list.map { it.toDomain() } }
 
     val learnedWordsFlow: Flow<List<LearnedWordEntity>> = wordDao.observeTopWords()
 
@@ -89,7 +104,6 @@ class MemoryRepository(
             sortOrder = existing?.sortOrder ?: notebookDao.count()
         )
         notebookDao.upsert(entity)
-        syncService.pushNotebooks(emptyList())
         Notebook(
             id = entity.id,
             title = entity.title,
@@ -110,7 +124,7 @@ class MemoryRepository(
         val entity = MemoryEntryEntity(
             id = entry.id,
             notebookId = entry.notebookId,
-            title = entry.title.trim().ifBlank { "Untitled Memory" },
+            title = entry.title.trim().ifBlank { "Untitled" },
             createdAt = entry.createdAt,
             updatedAt = now,
             moodId = entry.moodId,
@@ -131,7 +145,6 @@ class MemoryRepository(
                 type = block.type.name,
                 content = block.content,
                 caption = block.caption,
-                isPolaroid = block.isPolaroid,
                 durationMs = block.durationMs,
                 waveformData = block.waveformData,
                 sortOrder = index
@@ -139,25 +152,25 @@ class MemoryRepository(
         }
         blockDao.replaceForEntry(entry.id, blockEntities)
 
-        // Learn words from title and text blocks for smart offline suggestions
         val textToLearn = buildString {
             append(entry.title).append(' ')
             entry.blocks.filter { it.type == BlockType.TEXT }.forEach {
                 append(it.content).append(' ')
             }
         }
-        val words = SmartSuggestionEngine.extractWordsForLearning(textToLearn)
-        words.groupingBy { it }.eachCount().forEach { (word, delta) ->
-            val existing = wordDao.getWord(word)
-            wordDao.upsert(
-                LearnedWordEntity(
-                    word = word,
-                    frequency = (existing?.frequency ?: 0) + delta,
-                    lastUsedAt = now
+        SmartSuggestionEngine.extractWordsForLearning(textToLearn)
+            .groupingBy { it }
+            .eachCount()
+            .forEach { (word, delta) ->
+                val existing = wordDao.getWord(word)
+                wordDao.upsert(
+                    LearnedWordEntity(
+                        word = word,
+                        frequency = (existing?.frequency ?: 0) + delta,
+                        lastUsedAt = now
+                    )
                 )
-            )
-        }
-        syncService.pushEntries(listOf(entry))
+            }
     }
 
     suspend fun toggleFavorite(entryId: String, current: Boolean) = withContext(Dispatchers.IO) {
@@ -168,29 +181,148 @@ class MemoryRepository(
         memoryDao.deleteById(entryId)
     }
 
-    /**
-     * Copies a selected Photo Picker / Video URI into internal app storage so it persists offline
-     * forever without needing broad storage permissions.
-     */
-    suspend fun copyMediaToLocal(uri: Uri, extension: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun importPhotos(uris: List<Uri>, notebookId: String? = null): Result<Int> = withContext(Dispatchers.IO) {
+        var count = 0
+        val now = System.currentTimeMillis()
+        for (uri in uris) {
+            val meta = MediaImportHelper.importPhoto(context, uri).getOrNull() ?: continue
+            val locName = if (meta.latitude != null && meta.longitude != null) {
+                LocationHelper.reverseGeocodeSafe(context, meta.latitude, meta.longitude)
+            } else null
+            mediaItemDao.upsert(
+                MediaItemEntity(
+                    id = "ph_${UUID.randomUUID().toString().take(10)}",
+                    type = MediaItemType.PHOTO.name,
+                    filePath = meta.filePath,
+                    thumbnailPath = meta.thumbnailPath,
+                    caption = "",
+                    takenAt = meta.takenAt,
+                    importedAt = now,
+                    durationMs = 0L,
+                    sizeBytes = meta.sizeBytes,
+                    locationName = locName,
+                    latitude = meta.latitude,
+                    longitude = meta.longitude,
+                    notebookId = notebookId
+                )
+            )
+            count++
+        }
+        if (count > 0) Result.success(count) else Result.failure(IllegalStateException("Could not import photos."))
+    }
+
+    suspend fun importVideos(uris: List<Uri>, notebookId: String? = null): Result<Int> = withContext(Dispatchers.IO) {
+        var count = 0
+        val now = System.currentTimeMillis()
+        for (uri in uris) {
+            val meta = MediaImportHelper.importVideo(context, uri).getOrNull() ?: continue
+            val locName = if (meta.latitude != null && meta.longitude != null) {
+                LocationHelper.reverseGeocodeSafe(context, meta.latitude, meta.longitude)
+            } else null
+            mediaItemDao.upsert(
+                MediaItemEntity(
+                    id = "vd_${UUID.randomUUID().toString().take(10)}",
+                    type = MediaItemType.VIDEO.name,
+                    filePath = meta.filePath,
+                    thumbnailPath = meta.thumbnailPath,
+                    caption = "",
+                    takenAt = meta.takenAt,
+                    importedAt = now,
+                    durationMs = meta.durationMs,
+                    sizeBytes = meta.sizeBytes,
+                    locationName = locName,
+                    latitude = meta.latitude,
+                    longitude = meta.longitude,
+                    notebookId = notebookId
+                )
+            )
+            count++
+        }
+        if (count > 0) Result.success(count) else Result.failure(IllegalStateException("Could not import videos."))
+    }
+
+    suspend fun updateMediaItemMeta(
+        item: MediaItem,
+        caption: String,
+        locationName: String?,
+        notebookId: String?
+    ) = withContext(Dispatchers.IO) {
+        mediaItemDao.upsert(
+            MediaItemEntity(
+                id = item.id,
+                type = item.type.name,
+                filePath = item.filePath,
+                thumbnailPath = item.thumbnailPath,
+                caption = caption.trim(),
+                takenAt = item.takenAt,
+                importedAt = item.importedAt,
+                durationMs = item.durationMs,
+                sizeBytes = item.sizeBytes,
+                locationName = locationName?.trim()?.takeIf { it.isNotBlank() },
+                latitude = item.latitude,
+                longitude = item.longitude,
+                notebookId = notebookId
+            )
+        )
+    }
+
+    suspend fun deleteMediaItem(item: MediaItem) = withContext(Dispatchers.IO) {
+        mediaItemDao.deleteById(item.id)
         try {
-            val dir = File(context.filesDir, "memories_media").apply { mkdirs() }
-            val dest = File(dir, "media_${UUID.randomUUID()}.$extension")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
-                }
-            } ?: return@withContext Result.failure(IllegalStateException("Unable to read selected file."))
-            Result.success(dest.absolutePath)
-        } catch (e: Exception) {
-            Result.failure(e)
+            File(item.filePath).takeIf { it.exists() }?.delete()
+            item.thumbnailPath?.takeIf { it != item.filePath }?.let { t ->
+                File(t).takeIf { it.exists() }?.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun saveMapPin(
+        title: String,
+        note: String,
+        placeName: String,
+        latitude: Double,
+        longitude: Double,
+        notebookId: String? = null,
+        existingId: String? = null
+    ): MapPin = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val id = existingId ?: "pin_${UUID.randomUUID().toString().take(8)}"
+        val resolvedPlace = placeName.trim().ifBlank {
+            LocationHelper.reverseGeocodeSafe(context, latitude, longitude)
+        }
+        val entity = MapPinEntity(
+            id = id,
+            title = title.trim().ifBlank { resolvedPlace },
+            note = note.trim(),
+            placeName = resolvedPlace,
+            latitude = latitude,
+            longitude = longitude,
+            createdAt = now,
+            notebookId = notebookId,
+            mediaItemId = null
+        )
+        mapPinDao.upsert(entity)
+        entity.toDomain()
+    }
+
+    suspend fun deleteMapPin(pinId: String) = withContext(Dispatchers.IO) {
+        mapPinDao.deleteById(pinId)
+    }
+
+    suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> = withContext(Dispatchers.IO) {
+        if (isVideo) {
+            MediaImportHelper.importVideo(context, uri).map { it.filePath }
+        } else {
+            MediaImportHelper.importPhoto(context, uri).map { it.filePath }
         }
     }
 
     suspend fun computeStorageStats(): StorageStats = withContext(Dispatchers.IO) {
         val notebooks = notebookDao.getAll()
         val entries = memoryDao.getAll()
-        val blocks = blockDao.getAll()
+        val items = mediaItemDao.getAll()
+        val pins = mapPinDao.getAll()
         val dbFile = context.getDatabasePath("perfect_memory.db")
         val mediaDir = File(context.filesDir, "memories_media")
         val mediaBytes = if (mediaDir.exists()) {
@@ -200,10 +332,9 @@ class MemoryRepository(
         StorageStats(
             notebookCount = notebooks.size,
             entryCount = entries.size,
-            photoCount = blocks.count { it.type == BlockType.PHOTO.name },
-            videoCount = blocks.count { it.type == BlockType.VIDEO.name },
-            audioCount = blocks.count { it.type == BlockType.AUDIO.name },
-            mappedCount = entries.count { it.latitude != null && it.longitude != null },
+            photoCount = items.count { it.type == MediaItemType.PHOTO.name },
+            videoCount = items.count { it.type == MediaItemType.VIDEO.name },
+            pinCount = pins.size,
             dbBytes = dbFile.takeIf { it.exists() }?.length() ?: 0L,
             mediaBytes = mediaBytes
         )
@@ -235,10 +366,41 @@ class MemoryRepository(
             type = BlockType.entries.firstOrNull { it.name == type } ?: BlockType.TEXT,
             content = content,
             caption = caption,
-            isPolaroid = isPolaroid,
             durationMs = durationMs,
             waveformData = waveformData,
             sortOrder = sortOrder
+        )
+    }
+
+    private fun MediaItemEntity.toDomain(): MediaItem {
+        return MediaItem(
+            id = id,
+            type = MediaItemType.entries.firstOrNull { it.name == type } ?: MediaItemType.PHOTO,
+            filePath = filePath,
+            thumbnailPath = thumbnailPath,
+            caption = caption,
+            takenAt = takenAt,
+            importedAt = importedAt,
+            durationMs = durationMs,
+            sizeBytes = sizeBytes,
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            notebookId = notebookId
+        )
+    }
+
+    private fun MapPinEntity.toDomain(): MapPin {
+        return MapPin(
+            id = id,
+            title = title,
+            note = note,
+            placeName = placeName,
+            latitude = latitude,
+            longitude = longitude,
+            createdAt = createdAt,
+            notebookId = notebookId,
+            mediaItemId = mediaItemId
         )
     }
 }
