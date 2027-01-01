@@ -84,11 +84,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.data.model.FieldSession
 import com.example.data.service.LocationHelper
+import com.example.data.service.PdfBookExporter
+import com.example.data.service.SmartJournalParser
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.PeopleTagsInput
+import com.example.ui.components.SmartInsightsStrip
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -481,6 +484,29 @@ fun SessionCaptureSheet(
                         unfocusedBorderColor = palette.hairline
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("session_notes_input")
+                )
+
+                val smartAnalysis = remember(notes, keyObservation, savedPeople) {
+                    SmartJournalParser.analyze(
+                        rawText = listOf(notes, keyObservation).filter { it.isNotBlank() }.joinToString("\n"),
+                        savedPeople = savedPeople
+                    )
+                }
+                SmartInsightsStrip(
+                    analysis = smartAnalysis,
+                    existingPeople = people,
+                    onAddPerson = { name -> if (people.none { it.equals(name, ignoreCase = true) }) people = people + name },
+                    onApplyPlace = { place ->
+                        if (areaVillage.isBlank()) areaVillage = place
+                        else if (locationName.isNullOrBlank()) locationName = place
+                    },
+                    onAddExpense = { exp ->
+                        val prevAmt = expenseText.replace(",", "").toDoubleOrNull() ?: 0.0
+                        val nextAmt = prevAmt + exp.amountBdt
+                        expenseText = if (nextAmt % 1.0 == 0.0) nextAmt.toInt().toString() else nextAmt.toString()
+                        expenseNote = if (expenseNote.isBlank()) exp.note else "$expenseNote, ${exp.note}"
+                        onShowMessage("Added ৳${PdfBookExporter.formatBdt(exp.amountBdt)} (${exp.note})")
+                    }
                 )
             }
 

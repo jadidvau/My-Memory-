@@ -49,16 +49,33 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
+import com.example.data.model.AppThemeId
 import com.example.data.model.StorageStats
 import com.example.data.model.UpdateCheckState
 import com.example.ui.components.formatBytes
+import com.example.ui.components.tactilePressScale
+import com.example.ui.theme.AllThemePreviews
 import com.example.ui.theme.HindSiliguriFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
+import com.example.ui.theme.ThemePreviewSpec
+import com.example.ui.theme.themeName
 
 @Composable
 fun SettingsScreen(
@@ -66,7 +83,7 @@ fun SettingsScreen(
     currentVersion: String,
     storageStats: StorageStats,
     updateCheckState: UpdateCheckState,
-    onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectTheme: (AppThemeId) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
@@ -170,28 +187,41 @@ fun SettingsScreen(
             }
 
             item {
+                val haptics = LocalHapticFeedback.current
                 EditorialSectionCard(s.appearanceSection, modifier = Modifier.widthIn(max = 680.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ThemeTile(
-                            title = s.alabasterLight,
-                            bg = Color(0xFFF9F7F2),
-                            fg = Color(0xFF1C1917),
-                            accent = Color(0xFF8C6A3F),
-                            icon = Icons.Outlined.LightMode,
-                            selected = !settings.isDarkTheme,
-                            onClick = { onToggleDarkTheme(false) },
-                            modifier = Modifier.weight(1f).testTag("theme_light_card")
-                        )
-                        ThemeTile(
-                            title = s.obsidianDark,
-                            bg = Color(0xFF0F1115),
-                            fg = Color(0xFFF2EFE9),
-                            accent = Color(0xFFC5A367),
-                            icon = Icons.Outlined.DarkMode,
-                            selected = settings.isDarkTheme,
-                            onClick = { onToggleDarkTheme(true) },
-                            modifier = Modifier.weight(1f).testTag("theme_dark_card")
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AllThemePreviews.chunked(2).forEach { rowSpecs ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowSpecs.forEach { spec ->
+                                    val icon = when (spec.id) {
+                                        AppThemeId.ALABASTER -> Icons.Outlined.LightMode
+                                        AppThemeId.OBSIDIAN -> Icons.Outlined.DarkMode
+                                        AppThemeId.MIDNIGHT_FIELD -> Icons.Outlined.NightsStay
+                                        AppThemeId.SAGE_BOTANICAL -> Icons.Outlined.Eco
+                                        AppThemeId.SEPIA_PARCHMENT -> Icons.Outlined.AutoStories
+                                    }
+                                    LuxuryThemeSwatchCard(
+                                        spec = spec,
+                                        title = s.themeName(spec.id),
+                                        icon = icon,
+                                        selected = settings.themeId == spec.id,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTheme(spec.id)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("theme_card_${spec.id.id}")
+                                    )
+                                }
+                                if (rowSpecs.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -381,11 +411,9 @@ private fun EditorialSectionCard(
 }
 
 @Composable
-private fun ThemeTile(
+private fun LuxuryThemeSwatchCard(
+    spec: ThemePreviewSpec,
     title: String,
-    bg: Color,
-    fg: Color,
-    accent: Color,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
@@ -393,16 +421,59 @@ private fun ThemeTile(
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderWidth by animateDpAsState(if (selected) 2.dp else 1.dp, tween(240), label = "theme_border")
+
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.hairline, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .tactilePressScale(interactionSource, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(13.dp))
+            .background(spec.bg)
+            .border(
+                width = borderWidth,
+                color = if (selected) spec.accent else palette.hairline,
+                shape = RoundedCornerShape(13.dp)
+            )
+            .clickable(interactionSource = interactionSource, indication = androidx.compose.material3.ripple(color = spec.accent.copy(alpha = 0.25f)), onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-        Text(title, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = spec.accent, modifier = Modifier.size(18.dp))
+            if (selected) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = spec.accent, modifier = Modifier.size(16.dp))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(spec.accent))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(spec.positive))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.5f)))
+                }
+            }
+        }
+        // Tiny paper & ink preview bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(7.dp))
+                .background(spec.surface)
+                .border(0.75.dp, spec.accent.copy(alpha = 0.25f), RoundedCornerShape(7.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(0.65f).height(3.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.72f)))
+            Box(modifier = Modifier.fillMaxWidth(0.9f).height(2.dp).clip(CircleShape).background(spec.ink.copy(alpha = 0.28f)))
+        }
+        Text(
+            text = title,
+            fontFamily = s.uiFont(InterFontFamily),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = spec.ink,
+            maxLines = 1
+        )
     }
 }

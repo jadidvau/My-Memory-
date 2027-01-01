@@ -35,11 +35,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -91,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.example.data.model.AppThemeId
 import com.example.data.model.AvailableMoods
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
@@ -104,12 +112,15 @@ import com.example.data.service.MapSearchService
 import com.example.data.service.NominatimPlaceResult
 import com.example.data.service.PdfBookExporter
 import com.example.ui.components.AudioVoiceNoteCard
+import com.example.ui.components.BookCompilerDialog
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.PeopleTagsInput
+import com.example.ui.components.SmartDailyPageData
+import com.example.ui.components.SmartDailyPageDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -137,7 +148,9 @@ fun JourneyDetailScreen(
     savedPeople: List<String> = emptyList(),
     onSaveExpense: (TripExpense) -> Unit = {},
     onDeleteExpense: (String) -> Unit = {},
-    onExportPdf: () -> Unit = {}
+    onExportPdf: () -> Unit = {},
+    currentThemeId: AppThemeId = AppThemeId.ALABASTER,
+    onCompileBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> }
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -146,6 +159,8 @@ fun JourneyDetailScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Stops, 1 = Expenses
     var showEditJourneyDialog by remember { mutableStateOf(false) }
     var showDeleteJourneyConfirm by remember { mutableStateOf(false) }
+    var showSmartPage by remember { mutableStateOf(false) }
+    var showBookCompiler by remember { mutableStateOf(false) }
     var editingNode by remember { mutableStateOf<JourneyNode?>(null) }
     var isCreatingNode by remember { mutableStateOf(false) }
     var deletingNode by remember { mutableStateOf<JourneyNode?>(null) }
@@ -197,6 +212,18 @@ fun JourneyDetailScreen(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                IconButton(
+                    onClick = { showSmartPage = true },
+                    modifier = Modifier.testTag("journey_smart_page_button")
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = s.smartPageView, tint = palette.accent, modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = { showBookCompiler = true },
+                    modifier = Modifier.testTag("journey_compile_book_button")
+                ) {
+                    Icon(Icons.Outlined.AutoStories, contentDescription = s.build12DayBook, tint = palette.accent, modifier = Modifier.size(20.dp))
                 }
                 IconButton(
                     onClick = onExportPdf,
@@ -307,7 +334,13 @@ fun JourneyDetailScreen(
             }
             HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
-            if (selectedTab == 1) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                label = "journey_tab_anim",
+                modifier = Modifier.weight(1f)
+            ) { tab ->
+            if (tab == 1) {
                 JourneyExpensesSection(
                     journey = journey,
                     onAddClick = { isCreatingExpense = true },
@@ -604,6 +637,7 @@ fun JourneyDetailScreen(
                     }
                 }
             }
+            }
         }
 
         FloatingActionButton(
@@ -619,6 +653,29 @@ fun JourneyDetailScreen(
         ) {
             Icon(Icons.Rounded.Add, contentDescription = if (selectedTab == 1) s.addExpense else s.addStopNode)
         }
+    }
+
+    if (showSmartPage) {
+        SmartDailyPageDialog(
+            data = remember(journey, s.isBangla) { SmartDailyPageData.fromJourney(journey, s.isBangla) },
+            onDismiss = { showSmartPage = false }
+        )
+    }
+
+    if (showBookCompiler) {
+        BookCompilerDialog(
+            defaultTitle = journey.title,
+            defaultThemeId = currentThemeId,
+            chapterCount = nodes.size.coerceAtLeast(1),
+            photoCount = nodes.sumOf { it.photoPaths.size },
+            videoCount = nodes.sumOf { it.videoPaths.size },
+            totalExpenseBdt = journey.totalExpenseBdt,
+            onDismiss = { showBookCompiler = false },
+            onCompile = { title, author, themeId ->
+                showBookCompiler = false
+                onCompileBook(title, author, themeId)
+            }
+        )
     }
 
     if (showEditJourneyDialog) {

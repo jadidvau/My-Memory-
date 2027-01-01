@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-            PerfectMemoryTheme(darkTheme = settings.isDarkTheme) {
+            PerfectMemoryTheme(themeId = settings.themeId) {
                 PerfectMemoryAppRoot(viewModel = viewModel)
             }
         }

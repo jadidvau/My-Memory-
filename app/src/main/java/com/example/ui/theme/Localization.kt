@@ -204,7 +204,41 @@ data class AppStrings(
     val fieldToday: String,
     val exportDayReportPdf: String,
     val exportFullLfePdf: String,
-    val createFromLfe201: String
+    val createFromLfe201: String,
+    // 5 Luxury Themes
+    val midnightFieldTheme: String,
+    val sageBotanicalTheme: String,
+    val sepiaParchmentTheme: String,
+    // Smart Journal Analyzer
+    val smartInsightsTitle: String,
+    val detectedLangLabel: String,
+    val langEnglishLabel: String,
+    val langBanglaLabel: String,
+    val langBanglishLabel: String,
+    val suggestedMoodLabel: String,
+    val autoTagsLabel: String,
+    val detectedExpensesLabel: String,
+    val pullQuoteLabel: String,
+    val applyMoodLabel: String,
+    // Smart Daily Page
+    val smartPageView: String,
+    val routeMiniMapTitle: String,
+    val expenseChartTitle: String,
+    val activityChartTitle: String,
+    val wordsSuffix: String,
+    val noGpsPinsHint: String,
+    val noExpensesChartHint: String,
+    val storySpreadTitle: String,
+    val mediaSpreadTitle: String,
+    // 12-Day Book Compiler
+    val build12DayBook: String,
+    val bookCompilerTitle: String,
+    val bookCompilerBody: String,
+    val bookTitleLabel: String,
+    val authorNameLabel: String,
+    val bookThemeLabel: String,
+    val compileAndShareBtn: String,
+    val compilingBookMsg: String
 ) {
     fun uiFont(latinDefault: FontFamily = InterFontFamily): FontFamily {
         return if (isBangla) HindSiliguriFontFamily else latinDefault
@@ -396,7 +430,37 @@ val EnglishStrings = AppStrings(
     fieldToday = "Today",
     exportDayReportPdf = "Day PDF",
     exportFullLfePdf = "Export Full LFE PDF Book",
-    createFromLfe201 = "Create from LFE 201"
+    createFromLfe201 = "Create from LFE 201",
+    midnightFieldTheme = "Midnight Field",
+    sageBotanicalTheme = "Sage Botanical",
+    sepiaParchmentTheme = "Sepia Parchment",
+    smartInsightsTitle = "Smart Insights",
+    detectedLangLabel = "Language",
+    langEnglishLabel = "English",
+    langBanglaLabel = "Bangla",
+    langBanglishLabel = "Banglish",
+    suggestedMoodLabel = "Mood",
+    autoTagsLabel = "Auto-tags",
+    detectedExpensesLabel = "Detected expenses",
+    pullQuoteLabel = "Pull quote",
+    applyMoodLabel = "Use",
+    smartPageView = "Smart Page",
+    routeMiniMapTitle = "Route Mini-Map",
+    expenseChartTitle = "Expense Breakdown",
+    activityChartTitle = "Daily Activity",
+    wordsSuffix = "words",
+    noGpsPinsHint = "Add GPS coordinates to sessions or stops to draw the route map.",
+    noExpensesChartHint = "Log BDT (৳) costs to visualize your expense breakdown.",
+    storySpreadTitle = "Journal Story",
+    mediaSpreadTitle = "Photo & Video Spread",
+    build12DayBook = "Build My 12-Day Book",
+    bookCompilerTitle = "Compile 12-Day Book",
+    bookCompilerBody = "Generate a print-ready hardcover-style PDF with Cover, Table of Contents, Analytics Charts, Daily Chapters, and Credits.",
+    bookTitleLabel = "Book title",
+    authorNameLabel = "Author name",
+    bookThemeLabel = "Book paper theme",
+    compileAndShareBtn = "Compile & Share PDF",
+    compilingBookMsg = "Compiling your 12-day PDF book…"
 )
 
 val BanglaStrings = AppStrings(
@@ -584,11 +648,49 @@ val BanglaStrings = AppStrings(
     fieldToday = "আজ",
     exportDayReportPdf = "দিনের PDF",
     exportFullLfePdf = "সম্পূর্ণ LFE PDF বই",
-    createFromLfe201 = "LFE 201 থেকে তৈরি করুন"
+    createFromLfe201 = "LFE 201 থেকে তৈরি করুন",
+    midnightFieldTheme = "মিডনাইট ফিল্ড",
+    sageBotanicalTheme = "সেইজ বোটানিক্যাল",
+    sepiaParchmentTheme = "সেপিয়া পার্চমেন্ট",
+    smartInsightsTitle = "স্মার্ট বিশ্লেষণ",
+    detectedLangLabel = "ভাষা",
+    langEnglishLabel = "ইংরেজি",
+    langBanglaLabel = "বাংলা",
+    langBanglishLabel = "বাংলিশ",
+    suggestedMoodLabel = "অনুভূতি",
+    autoTagsLabel = "স্বয়ংক্রিয় ট্যাগ",
+    detectedExpensesLabel = "শনাক্তকৃত খরচ",
+    pullQuoteLabel = "উল্লেখযোগ্য উক্তি",
+    applyMoodLabel = "ব্যবহার",
+    smartPageView = "স্মার্ট পেজ",
+    routeMiniMapTitle = "রুট মিনি-ম্যাপ",
+    expenseChartTitle = "খরচের হিসাব",
+    activityChartTitle = "দিনের কার্যক্রম",
+    wordsSuffix = "শব্দ",
+    noGpsPinsHint = "রুট ম্যাপ দেখতে সেশন বা স্টপে GPS অবস্থান যোগ করুন।",
+    noExpensesChartHint = "চার্ট দেখতে টাকায় (৳) খরচ যোগ করুন।",
+    storySpreadTitle = "দিনের গল্প",
+    mediaSpreadTitle = "ছবি ও ভিডিও গ্যালারি",
+    build12DayBook = "১২ দিনের বই তৈরি করুন",
+    bookCompilerTitle = "১২ দিনের সম্পূর্ণ বই",
+    bookCompilerBody = "কভার পেজ, সূচিপত্র, বিশ্লেষণ চার্ট, প্রতিটি দিনের অধ্যায় ও ক্রেডিটসহ প্রিন্ট-রেডি PDF বই তৈরি করুন।",
+    bookTitleLabel = "বইয়ের শিরোনাম",
+    authorNameLabel = "লেখকের নাম",
+    bookThemeLabel = "বইয়ের পেপার থিম",
+    compileAndShareBtn = "বই তৈরি ও শেয়ার করুন",
+    compilingBookMsg = "১২ দিনের PDF বই তৈরি হচ্ছে…"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings {
     return if (language == AppLanguage.BANGLA) BanglaStrings else EnglishStrings
+}
+
+fun AppStrings.themeName(themeId: com.example.data.model.AppThemeId): String = when (themeId) {
+    com.example.data.model.AppThemeId.ALABASTER -> alabasterLight
+    com.example.data.model.AppThemeId.OBSIDIAN -> obsidianDark
+    com.example.data.model.AppThemeId.MIDNIGHT_FIELD -> midnightFieldTheme
+    com.example.data.model.AppThemeId.SAGE_BOTANICAL -> sageBotanicalTheme
+    com.example.data.model.AppThemeId.SEPIA_PARCHMENT -> sepiaParchmentTheme
 }
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

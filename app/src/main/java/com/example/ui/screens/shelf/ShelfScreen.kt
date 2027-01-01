@@ -1,6 +1,13 @@
 package com.example.ui.screens.shelf
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +38,12 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +79,7 @@ import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.service.FieldPhase
 import com.example.data.service.LfeScheduleTemplate
+import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
@@ -76,6 +87,7 @@ import com.example.ui.components.HardcoverNotebookCard
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.NewNotebookDialog
 import com.example.ui.components.PeoplePillsRow
+import com.example.ui.components.ambientPaperShimmer
 import com.example.ui.screens.journey.CreateEditJourneyDialog
 import com.example.ui.screens.journey.JournalTreeCard
 import com.example.ui.screens.journey.JournalTreeEmptyCard
@@ -158,9 +170,13 @@ fun ShelfScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            val haptics = LocalHapticFeedback.current
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = onOpenCalendar,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenCalendar()
+                    },
                     modifier = Modifier.testTag("shelf_calendar_button")
                 ) {
                     Icon(
@@ -170,13 +186,16 @@ fun ShelfScreen(
                     )
                 }
                 IconButton(
-                    onClick = onToggleTheme,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleTheme()
+                    },
                     modifier = Modifier.testTag("theme_toggle_button")
                 ) {
                     Icon(
-                        imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        contentDescription = "Toggle theme",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        imageVector = Icons.Outlined.Palette,
+                        contentDescription = "Switch theme",
+                        tint = palette.accent
                     )
                 }
             }
@@ -231,7 +250,16 @@ fun ShelfScreen(
         }
         HorizontalDivider(thickness = 1.dp, color = palette.hairline)
 
-        if (selectedSection == 0) {
+        AnimatedContent(
+            targetState = selectedSection,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (fadeIn(tween(240)) + slideInHorizontally(tween(240)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { if (forward) -it / 8 else it / 8 })
+            },
+            label = "shelf_section_anim"
+        ) { section ->
+        if (section == 0) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 92.dp),
@@ -249,6 +277,7 @@ fun ShelfScreen(
                             "Starts in ${live.daysUntilStart} ${if (live.daysUntilStart == 1) "day" else "days"} • ${live.totalCompleted}/${live.totalSessions}"
                         else -> "${live.totalCompleted}/${live.totalSessions} completed"
                     }
+                    val ringProgress = if (live.totalSessions > 0) live.totalCompleted.toFloat() / live.totalSessions.toFloat() else 0f
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -262,19 +291,19 @@ fun ShelfScreen(
                         Row(
                             modifier = Modifier
                                 .background(palette.accentSoft)
+                                .ambientPaperShimmer(palette.accent, alphaPeak = 0.06f)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
+                            AnimatedProgressRing(
+                                progress = ringProgress,
+                                accentColor = palette.accent,
+                                trackColor = MaterialTheme.colorScheme.surface,
+                                size = 40.dp,
+                                strokeWidth = 3.5.dp
                             ) {
-                                Icon(Icons.Outlined.Explore, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.Explore, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -574,6 +603,7 @@ fun ShelfScreen(
                     }
                 }
             }
+        }
         }
     }
 

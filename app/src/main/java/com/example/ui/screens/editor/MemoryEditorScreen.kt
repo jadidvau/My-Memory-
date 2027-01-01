@@ -88,8 +88,11 @@ import com.example.data.model.SmartSuggestion
 import com.example.data.model.SuggestionKind
 import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
+import com.example.data.service.PdfBookExporter
+import com.example.data.service.SmartJournalParser
 import com.example.data.service.SmartSuggestionEngine
 import com.example.ui.components.AudioVoiceNoteCard
+import com.example.ui.components.SmartInsightsStrip
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
@@ -175,6 +178,11 @@ fun MemoryEditorScreen(
 
     val activeText = blocks.firstOrNull { it.id == focusedTextBlockId }?.content
         ?: blocks.lastOrNull { it.type == BlockType.TEXT }?.content.orEmpty()
+
+    val allTextContent = blocks.filter { it.type == BlockType.TEXT }.joinToString("\n") { it.content }
+    val smartAnalysis = remember(allTextContent, savedPeople, savedPlaces) {
+        SmartJournalParser.analyze(allTextContent, savedPeople, savedPlaces)
+    }
 
     val suggestions = remember(activeText, learnedWords, savedPlaces, savedTags) {
         SmartSuggestionEngine.getSuggestions(activeText, learnedWords, savedPlaces, savedTags)
@@ -476,6 +484,24 @@ fun MemoryEditorScreen(
                         )
                     }
                 }
+            }
+
+            item(key = "smart_insights_strip") {
+                SmartInsightsStrip(
+                    analysis = smartAnalysis,
+                    currentMoodId = moodId,
+                    existingTags = tags.toList(),
+                    existingPeople = people.toList(),
+                    onApplyMood = { moodId = it },
+                    onAddTag = { t -> if (tags.none { it.equals(t, ignoreCase = true) }) tags.add(t) },
+                    onAddPerson = { p -> if (people.none { it.equals(p, ignoreCase = true) }) people.add(p) },
+                    onApplyPlace = { place -> locationName = place },
+                    onAddExpense = { exp ->
+                        val tag = "#৳${PdfBookExporter.formatBdt(exp.amountBdt)}"
+                        if (tags.none { it.equals(tag, ignoreCase = true) }) tags.add(tag)
+                        onShowMessage("Detected ৳${PdfBookExporter.formatBdt(exp.amountBdt)} (${exp.note})")
+                    }
+                )
             }
 
             if (!locationName.isNullOrBlank()) {

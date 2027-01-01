@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
@@ -66,6 +67,8 @@ import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.NewNotebookDialog
 import com.example.ui.components.PeoplePillsRow
+import com.example.ui.components.SmartDailyPageData
+import com.example.ui.components.SmartDailyPageDialog
 import com.example.ui.components.VideoPlayerCard
 import com.example.ui.components.paperTexture
 import com.example.ui.theme.InterFontFamily
@@ -96,6 +99,7 @@ fun NotebookScreen(
     var showEditNotebookDialog by remember { mutableStateOf(false) }
     var showDeleteNotebookConfirm by remember { mutableStateOf(false) }
     var entryPendingDelete by remember { mutableStateOf<MemoryEntry?>(null) }
+    var smartPageEntry by remember { mutableStateOf<MemoryEntry?>(null) }
     var zoomedPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val playingId by audioPlayer.playingId.collectAsState()
@@ -306,6 +310,12 @@ fun NotebookScreen(
                                             )
                                         }
                                     }
+                                    IconButton(
+                                        onClick = { smartPageEntry = entry },
+                                        modifier = Modifier.testTag("entry_smart_page_${entry.id}")
+                                    ) {
+                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = s.smartPageView, tint = palette.accent, modifier = Modifier.size(19.dp))
+                                    }
                                     IconButton(onClick = { onEditEntry(entry.id) }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = "Edit entry", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                                     }
@@ -386,5 +396,12 @@ fun NotebookScreen(
 
     zoomedPhoto?.let { (path, cap) ->
         FullScreenPhotoViewer(photoPath = path, caption = cap, onDismiss = { zoomedPhoto = null })
+    }
+
+    smartPageEntry?.let { entry ->
+        SmartDailyPageDialog(
+            data = remember(entry) { SmartDailyPageData.fromEntry(entry, s.isBangla) },
+            onDismiss = { smartPageEntry = null }
+        )
     }
 }

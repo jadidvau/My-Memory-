@@ -10,6 +10,7 @@ import com.example.PerfectMemoryApp
 import com.example.data.local.LearnedWordEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
+import com.example.data.model.AppThemeId
 import com.example.data.model.FieldSession
 import com.example.data.model.GitHubReleaseInfo
 import com.example.data.model.Journey
@@ -21,7 +22,9 @@ import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
+import com.example.data.service.BookPdfCompiler
 import com.example.data.service.FieldReminderScheduler
+import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.PdfBookExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -177,6 +180,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleDarkTheme(isDark: Boolean) {
         viewModelScope.launch { prefs.setDarkTheme(isDark) }
+    }
+
+    fun setThemeId(themeId: AppThemeId) {
+        viewModelScope.launch { prefs.setThemeId(themeId) }
+    }
+
+    fun cycleTheme() {
+        val next = settings.value.themeId.next()
+        viewModelScope.launch { prefs.setThemeId(next) }
     }
 
     fun setLanguage(language: AppLanguage) {
@@ -475,6 +487,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .onFailure { _toastMessage.value = errorMsg }
                 }
                 .onFailure { _toastMessage.value = errorMsg }
+        }
+    }
+
+    fun compileLfe12DayBook(
+        bookTitle: String,
+        authorName: String,
+        themeId: AppThemeId,
+        isBangla: Boolean,
+        compilingMsg: String,
+        shareTitle: String,
+        errorMsg: String
+    ) {
+        val list = fieldSessions.value
+        if (list.isEmpty()) return
+        viewModelScope.launch {
+            _toastMessage.value = compilingMsg
+            val chapters = BookPdfCompiler.chaptersFromFieldSessions(list, isBangla)
+            BookPdfCompiler.compileBookPdf(
+                context = getApplication(),
+                bookTitle = bookTitle,
+                authorName = authorName,
+                dateSpan = LfeScheduleTemplate.PROGRAM_DATE_SPAN,
+                themeId = themeId,
+                chapters = chapters,
+                isBangla = isBangla
+            ).onSuccess { file ->
+                PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                    .onFailure { _toastMessage.value = errorMsg }
+            }.onFailure { _toastMessage.value = errorMsg }
+        }
+    }
+
+    fun compileJourneyBook(
+        journey: Journey,
+        bookTitle: String,
+        authorName: String,
+        themeId: AppThemeId,
+        isBangla: Boolean,
+        compilingMsg: String,
+        shareTitle: String,
+        errorMsg: String
+    ) {
+        viewModelScope.launch {
+            _toastMessage.value = compilingMsg
+            val chapters = BookPdfCompiler.chaptersFromJourney(journey)
+            val expTotals = journey.expenses.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amountBdt } }
+            val span = if (journey.startLabel.isNotBlank() || journey.destinationLabel.isNotBlank()) {
+                "${journey.startLabel.ifBlank { "—" }} → ${journey.destinationLabel.ifBlank { "—" }}"
+            } else LfeScheduleTemplate.PROGRAM_DATE_SPAN
+            BookPdfCompiler.compileBookPdf(
+                context = getApplication(),
+                bookTitle = bookTitle,
+                authorName = authorName,
+                dateSpan = span,
+                themeId = themeId,
+                chapters = chapters,
+                extraExpenses = expTotals,
+                isBangla = isBangla
+            ).onSuccess { file ->
+                PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                    .onFailure { _toastMessage.value = errorMsg }
+            }.onFailure { _toastMessage.value = errorMsg }
         }
     }
 

@@ -114,7 +114,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         filteredEntries = filteredEntries,
                         searchQuery = searchQuery,
                         isDarkTheme = settings.isDarkTheme,
-                        onToggleTheme = { viewModel.toggleDarkTheme(!settings.isDarkTheme) },
+                        onToggleTheme = viewModel::cycleTheme,
                         onSearchChange = viewModel::setSearchQuery,
                         onOpenNotebook = { nbId -> navController.navigate("notebook/$nbId") },
                         onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
@@ -209,6 +209,18 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                                 errorMsg = appStrings.pdfExportFailed
                             )
                         },
+                        currentThemeId = settings.themeId,
+                        onCompile12DayBook = { title, author, themeId ->
+                            viewModel.compileLfe12DayBook(
+                                bookTitle = title,
+                                authorName = author,
+                                themeId = themeId,
+                                isBangla = appStrings.isBangla,
+                                compilingMsg = appStrings.compilingBookMsg,
+                                shareTitle = appStrings.pdfReadyTitle,
+                                errorMsg = appStrings.pdfExportFailed
+                            )
+                        },
                         onCreateOrOpenJourney = {
                             viewModel.createOrOpenJourneyFromLfe { jId ->
                                 navController.navigate("journey/$jId")
@@ -247,7 +259,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         currentVersion = viewModel.currentAppVersion,
                         storageStats = storageStats,
                         updateCheckState = updateCheckState,
-                        onToggleDarkTheme = viewModel::toggleDarkTheme,
+                        onSelectTheme = viewModel::setThemeId,
                         onSelectLanguage = viewModel::setLanguage,
                         onExportBackup = viewModel::exportBackup,
                         onImportBackup = viewModel::importBackup,
@@ -296,6 +308,19 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                                 viewModel.exportJourneyPdf(
                                     journey = journey,
                                     isBangla = appStrings.isBangla,
+                                    shareTitle = appStrings.pdfReadyTitle,
+                                    errorMsg = appStrings.pdfExportFailed
+                                )
+                            },
+                            currentThemeId = settings.themeId,
+                            onCompileBook = { title, author, themeId ->
+                                viewModel.compileJourneyBook(
+                                    journey = journey,
+                                    bookTitle = title,
+                                    authorName = author,
+                                    themeId = themeId,
+                                    isBangla = appStrings.isBangla,
+                                    compilingMsg = appStrings.compilingBookMsg,
                                     shareTitle = appStrings.pdfReadyTitle,
                                     errorMsg = appStrings.pdfExportFailed
                                 )

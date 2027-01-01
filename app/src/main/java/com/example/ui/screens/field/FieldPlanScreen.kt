@@ -24,9 +24,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Explore
@@ -68,11 +75,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AppThemeId
 import com.example.data.model.FieldSession
 import com.example.data.service.FieldLiveStatus
 import com.example.data.service.FieldPhase
 import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.PdfBookExporter
+import com.example.ui.components.AnimatedProgressRing
+import com.example.ui.components.BookCompilerDialog
+import com.example.ui.components.SmartDailyPageData
+import com.example.ui.components.SmartDailyPageDialog
+import com.example.ui.components.ambientPaperShimmer
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -94,7 +107,9 @@ fun FieldPlanScreen(
     onExportDayPdf: (dayNumber: Int, dayLabel: String, daySessions: List<FieldSession>) -> Unit,
     onExportFullPdf: () -> Unit,
     onCreateOrOpenJourney: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    currentThemeId: AppThemeId = AppThemeId.ALABASTER,
+    onCompile12DayBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> }
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -115,6 +130,8 @@ fun FieldPlanScreen(
     var selectedDay by remember { mutableIntStateOf(liveStatus.currentDayNumber.coerceIn(1, LfeScheduleTemplate.TOTAL_DAYS)) }
     var activeSheetSession by remember { mutableStateOf<FieldSession?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showSmartDayPage by remember { mutableStateOf(false) }
+    var showBookCompiler by remember { mutableStateOf(false) }
 
     val daySessions = remember(sessions, selectedDay) {
         sessions.filter { it.dayNumber == selectedDay }.sortedBy { it.sortOrder }
@@ -158,6 +175,12 @@ fun FieldPlanScreen(
                 )
             }
             if (sessions.isNotEmpty()) {
+                IconButton(
+                    onClick = { showBookCompiler = true },
+                    modifier = Modifier.testTag("field_compile_book_button")
+                ) {
+                    Icon(Icons.Outlined.AutoStories, contentDescription = s.build12DayBook, tint = palette.accent)
+                }
                 IconButton(
                     onClick = onExportFullPdf,
                     modifier = Modifier.testTag("field_export_full_pdf_button")
@@ -242,6 +265,7 @@ fun FieldPlanScreen(
                         onJumpToToday = { selectedDay = liveStatus.currentDayNumber },
                         onOpenActiveSession = { liveStatus.activeSession?.let { activeSheetSession = it } },
                         onOpenJourney = onCreateOrOpenJourney,
+                        onOpenBookCompiler = { showBookCompiler = true },
                         hasLinkedJourney = sessions.any { !it.linkedJourneyId.isNullOrBlank() }
                     )
                 }
@@ -308,8 +332,13 @@ fun FieldPlanScreen(
                     }
                 }
 
-                // Selected Day Header + Export Day Report (PDF)
+                // Selected Day Header + Smart Page + Export Day Report (PDF)
                 item {
+                    AnimatedContent(
+                        targetState = selectedDay,
+                        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                        label = "field_day_header_anim"
+                    ) { d ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = palette.subtleSurface,
@@ -317,14 +346,10 @@ fun FieldPlanScreen(
                             .fillMaxWidth()
                             .border(1.dp, palette.hairline, RoundedCornerShape(14.dp))
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (s.isBangla) "দিন $selectedDay — $dayLabel" else "Day $selectedDay — $dayLabel",
+                                    text = if (s.isBangla) "দিন $d — $dayLabel" else "Day $d — $dayLabel",
                                     fontFamily = s.uiFont(LoraFontFamily),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -342,16 +367,32 @@ fun FieldPlanScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            OutlinedButton(
-                                onClick = { onExportDayPdf(selectedDay, dayLabel, daySessions) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.height(48.dp).testTag("field_export_day_pdf_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Outlined.Description, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(s.exportDayReportPdf, fontFamily = s.uiFont(InterFontFamily), fontSize = 11.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                                Button(
+                                    onClick = { showSmartDayPage = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("field_smart_day_page_button")
+                                ) {
+                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(s.smartPageView, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onExportDayPdf(selectedDay, dayLabel, daySessions) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("field_export_day_pdf_button")
+                                ) {
+                                    Icon(Icons.Outlined.Description, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(s.exportDayReportPdf, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
                             }
                         }
+                    }
                     }
                 }
 
@@ -405,6 +446,31 @@ fun FieldPlanScreen(
             }
         )
     }
+
+    if (showSmartDayPage) {
+        SmartDailyPageDialog(
+            data = remember(selectedDay, dayLabel, daySessions, s.isBangla) {
+                SmartDailyPageData.fromFieldDay(selectedDay, dayLabel, daySessions, s.isBangla)
+            },
+            onDismiss = { showSmartDayPage = false }
+        )
+    }
+
+    if (showBookCompiler) {
+        BookCompilerDialog(
+            defaultTitle = LfeScheduleTemplate.PROGRAM_CODE,
+            defaultThemeId = currentThemeId,
+            chapterCount = sessions.map { it.dayNumber }.distinct().size,
+            photoCount = sessions.sumOf { it.photoPaths.size },
+            videoCount = sessions.sumOf { it.videoPaths.size },
+            totalExpenseBdt = sessions.sumOf { it.expenseBdt },
+            onDismiss = { showBookCompiler = false },
+            onCompile = { title, author, themeId ->
+                showBookCompiler = false
+                onCompile12DayBook(title, author, themeId)
+            }
+        )
+    }
 }
 
 @Composable
@@ -414,6 +480,7 @@ private fun LiveStatusCard(
     onJumpToToday: () -> Unit,
     onOpenActiveSession: () -> Unit,
     onOpenJourney: () -> Unit,
+    onOpenBookCompiler: () -> Unit,
     hasLinkedJourney: Boolean
 ) {
     val palette = LocalJournalPalette.current
@@ -430,6 +497,7 @@ private fun LiveStatusCard(
         Column(
             modifier = Modifier
                 .background(palette.accentSoft)
+                .ambientPaperShimmer(palette.accent, alphaPeak = 0.05f)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -438,25 +506,41 @@ private fun LiveStatusCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = when (status.phase) {
-                        FieldPhase.UPCOMING -> if (s.isBangla) "শুরু হতে ${status.daysUntilStart} দিন বাকি" else "STARTS IN ${status.daysUntilStart} ${if (status.daysUntilStart == 1) "DAY" else "DAYS"}"
-                        FieldPhase.ACTIVE -> if (s.isBangla) "দিন ${status.currentDayNumber} / ১২ • এখন চলছে" else "DAY ${status.currentDayNumber} OF 12 • LIVE"
-                        FieldPhase.COMPLETED -> if (s.isBangla) "সফর সম্পন্ন" else "FIELD VISIT COMPLETE"
-                    },
-                    fontFamily = s.uiFont(InterFontFamily),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp,
-                    color = palette.accent
-                )
-                Text(
-                    text = "${status.totalCompleted}/${status.totalSessions}",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = when (status.phase) {
+                            FieldPhase.UPCOMING -> if (s.isBangla) "শুরু হতে ${status.daysUntilStart} দিন বাকি" else "STARTS IN ${status.daysUntilStart} ${if (status.daysUntilStart == 1) "DAY" else "DAYS"}"
+                            FieldPhase.ACTIVE -> if (s.isBangla) "দিন ${status.currentDayNumber} / ১২ • এখন চলছে" else "DAY ${status.currentDayNumber} OF 12 • LIVE"
+                            FieldPhase.COMPLETED -> if (s.isBangla) "সফর সম্পন্ন" else "FIELD VISIT COMPLETE"
+                        },
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                        color = palette.accent
+                    )
+                    Text(
+                        text = "${status.totalCompleted} / ${status.totalSessions} ${s.fieldCompleted.lowercase()}",
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AnimatedProgressRing(
+                    progress = progress,
+                    accentColor = palette.accent,
+                    trackColor = MaterialTheme.colorScheme.surface,
+                    size = 48.dp,
+                    strokeWidth = 4.dp
+                ) {
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        fontFamily = InterFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accent
+                    )
+                }
             }
 
             when (status.phase) {
@@ -529,15 +613,32 @@ private fun LiveStatusCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = onOpenBookCompiler,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("field_build_12day_book_button")
+                ) {
+                    Icon(Icons.Outlined.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = s.build12DayBook,
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 OutlinedButton(
                     onClick = onOpenJourney,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("field_link_journey_button")
+                    modifier = Modifier.height(48.dp).testTag("field_link_journey_button")
                 ) {
                     Icon(Icons.Outlined.AltRoute, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (hasLinkedJourney) s.fieldOpenJourneyTree else s.fieldCreateJourney,
+                        text = if (hasLinkedJourney) s.journalTreeTab else s.fieldCreateJourney,
                         fontFamily = s.uiFont(InterFontFamily),
                         fontSize = 11.sp,
                         color = palette.accent,
@@ -545,10 +646,10 @@ private fun LiveStatusCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (status.phase == FieldPhase.ACTIVE) {
-                    TextButton(onClick = onJumpToToday, modifier = Modifier.height(48.dp)) {
-                        Text(s.fieldToday, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
-                    }
+            }
+            if (status.phase == FieldPhase.ACTIVE) {
+                TextButton(onClick = onJumpToToday, modifier = Modifier.align(Alignment.End).height(48.dp)) {
+                    Text(s.fieldToday, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

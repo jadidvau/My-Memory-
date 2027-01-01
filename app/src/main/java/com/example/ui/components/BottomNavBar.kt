@@ -92,14 +92,16 @@ fun EditorialBottomNavBar(
                 }
                 val isSelected = currentRoute == tab.route
                 val tint = if (isSelected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                val interactionSource = remember { MutableInteractionSource() }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
+                        .tactilePressScale(interactionSource, pressedScale = 0.90f)
                         .testTag(tab.tag)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interactionSource,
                             indication = androidx.compose.material3.ripple(bounded = false, radius = 28.dp),
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

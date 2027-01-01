@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
+import com.example.data.model.AppThemeId
 import com.example.data.service.GitHubUpdateService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,6 +20,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 class PreferencesManager(private val context: Context) {
     private object Keys {
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+        val THEME_ID = stringPreferencesKey("theme_id")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val GITHUB_OWNER = stringPreferencesKey("github_owner")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
@@ -35,8 +37,11 @@ class PreferencesManager(private val context: Context) {
         } else {
             rawRepo
         }
+        val legacyDark = prefs[Keys.IS_DARK_THEME] ?: false
+        val themeId = AppThemeId.fromId(prefs[Keys.THEME_ID], fallbackDark = legacyDark)
         AppSettings(
-            isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: false,
+            isDarkTheme = themeId.isDark,
+            themeId = themeId,
             language = AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE]),
             gitHubOwner = rawOwner?.ifBlank { GitHubUpdateService.DEFAULT_OWNER }
                 ?: GitHubUpdateService.DEFAULT_OWNER,
@@ -47,7 +52,18 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun setDarkTheme(isDark: Boolean) {
-        context.dataStore.edit { it[Keys.IS_DARK_THEME] = isDark }
+        val nextTheme = if (isDark) AppThemeId.OBSIDIAN else AppThemeId.ALABASTER
+        context.dataStore.edit {
+            it[Keys.IS_DARK_THEME] = isDark
+            it[Keys.THEME_ID] = nextTheme.id
+        }
+    }
+
+    suspend fun setThemeId(themeId: AppThemeId) {
+        context.dataStore.edit {
+            it[Keys.THEME_ID] = themeId.id
+            it[Keys.IS_DARK_THEME] = themeId.isDark
+        }
     }
 
     suspend fun setLanguage(language: AppLanguage) {

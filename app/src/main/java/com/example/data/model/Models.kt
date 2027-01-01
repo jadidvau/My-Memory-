@@ -279,8 +279,30 @@ enum class AppLanguage(val code: String) {
     }
 }
 
+enum class AppThemeId(val id: String, val isDark: Boolean) {
+    ALABASTER("alabaster", false),
+    OBSIDIAN("obsidian", true),
+    MIDNIGHT_FIELD("midnight_field", true),
+    SAGE_BOTANICAL("sage_botanical", false),
+    SEPIA_PARCHMENT("sepia_parchment", false);
+
+    fun next(): AppThemeId {
+        val list = entries
+        return list[(ordinal + 1) % list.size]
+    }
+
+    companion object {
+        fun fromId(raw: String?, fallbackDark: Boolean = false): AppThemeId {
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
+                ?.let { return it }
+            return if (fallbackDark) OBSIDIAN else ALABASTER
+        }
+    }
+}
+
 data class AppSettings(
     val isDarkTheme: Boolean = false,
+    val themeId: AppThemeId = AppThemeId.ALABASTER,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val gitHubOwner: String = "jadidvau",
     val gitHubRepo: String = "My-Memory-",
