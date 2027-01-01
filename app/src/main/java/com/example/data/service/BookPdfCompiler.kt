@@ -407,7 +407,8 @@ object BookPdfCompiler {
         themeId: AppThemeId,
         chapters: List<BookChapterData>,
         extraExpenses: Map<ExpenseCategory, Double> = emptyMap(),
-        isBangla: Boolean = false
+        isBangla: Boolean = false,
+        weatherStamp: String = ""
     ): Result<File> = withContext(Dispatchers.IO) {
         val doc = PdfDocument()
         try {
@@ -453,10 +454,21 @@ object BookPdfCompiler {
                 color = palette.accent,
                 preferred = fonts.inter,
                 bold = true,
-                bottomGap = 16f,
+                bottomGap = if (weatherStamp.isNotBlank()) 6f else 16f,
                 startX = 76f,
                 maxWidth = PAGE_W - 152f
             )
+            if (weatherStamp.isNotBlank()) {
+                writer.drawText(
+                    text = weatherStamp,
+                    size = 9.5f,
+                    color = palette.muted,
+                    preferred = fonts.inter,
+                    bottomGap = 14f,
+                    startX = 76f,
+                    maxWidth = PAGE_W - 152f
+                )
+            }
             c.drawLine(76f, writer.y, 168f, writer.y, Paint().apply { color = palette.accent; strokeWidth = 2.2f })
             writer.y += 28f
 

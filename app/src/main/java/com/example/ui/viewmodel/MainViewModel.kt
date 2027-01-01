@@ -23,9 +23,16 @@ import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
 import com.example.data.service.BookPdfCompiler
+import com.example.data.service.CloudConnectorConfig
 import com.example.data.service.FieldReminderScheduler
 import com.example.data.service.LfeScheduleTemplate
+import com.example.data.service.LiveWeather
+import com.example.data.service.LocationHelper
 import com.example.data.service.PdfBookExporter
+import com.example.data.service.WeatherService
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +47,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = container.repository
     private val prefs = container.preferences
     private val backupService = container.backupService
+    private val cloudConnector = container.cloudBackupConnector
     val updateService = container.gitHubUpdateService
     val audioRecorder = container.audioRecorder
     val audioPlayer = container.audioPlayer
@@ -88,6 +96,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isImportingMedia = MutableStateFlow(false)
     val isImportingMedia: StateFlow<Boolean> = _isImportingMedia.asStateFlow()
+
+    val liveWeather: StateFlow<LiveWeather?> = prefs.cachedWeatherFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _isRefreshingWeather = MutableStateFlow(false)
+    val isRefreshingWeather: StateFlow<Boolean> = _isRefreshingWeather.asStateFlow()
+
+    val cloudConfig: StateFlow<CloudConnectorConfig> = prefs.cloudConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudConnectorConfig())
+
+    private val _cloudSyncProgress = MutableStateFlow<Float?>(null)
+    val cloudSyncProgress: StateFlow<Float?> = _cloudSyncProgress.asStateFlow()
+
+    private val _cloudStatusMessage = MutableStateFlow<String?>(null)
+    val cloudStatusMessage: StateFlow<String?> = _cloudStatusMessage.asStateFlow()
 
     val currentAppVersion: String = BuildConfig.VERSION_NAME
 
@@ -164,13 +187,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    init {
+        init {
         refreshStorageStats()
         viewModelScope.launch {
             val s = prefs.settingsFlow.first()
             if (s.autoCheckUpdates) {
                 checkForUpdates(silent = true)
             }
+            refreshLiveWeather(force = false)
         }
     }
 
@@ -511,7 +535,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dateSpan = LfeScheduleTemplate.PROGRAM_DATE_SPAN,
                 themeId = themeId,
                 chapters = chapters,
-                isBangla = isBangla
+                isBangla = isBangla,
+                weatherStamp = liveWeather.value?.formatStamp(isBangla).orEmpty()
             ).onSuccess { file ->
                 PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
                     .onFailure { _toastMessage.value = errorMsg }
@@ -544,7 +569,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 themeId = themeId,
                 chapters = chapters,
                 extraExpenses = expTotals,
-                isBangla = isBangla
+                isBangla = isBangla,
+                weatherStamp = liveWeather.value?.formatStamp(isBangla).orEmpty()
             ).onSuccess { file ->
                 PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
                     .onFailure { _toastMessage.value = errorMsg }
@@ -577,6 +603,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _toastMessage.value = "Restored ${res.notebooksImported} notebooks, ${res.mediaItemsImported} media, ${res.pinsImported} pins"
                 }
                 .onFailure { _toastMessage.value = it.localizedMessage ?: "Import failed" }
+        }
+    }
+
+    // Live Weather (Open-Meteo, cached offline in DataStore)
+    fun refreshLiveWeather(force: Boolean = true) {
+        if (_isRefreshingWeather.value) return
+        viewModelScope.launch {
+            val cached = prefs.cachedWeatherFlow.first()
+            val ageMs = System.currentTimeMillis() - (cached?.fetchedAtMs ?: 0L)
+            if (!force && cached != null && ageMs < LiveWeather.CACHE_MAX_AGE_MS) {
+                return@launch
+            }
+            _isRefreshingWeather.value = true
+            try {
+                val appCtx = getApplication<Application>()
+                val hasLoc = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val coords = if (hasLoc) {
+                    LocationHelper.getLastKnownLocation(appCtx).getOrNull()?.let { it.latitude to it.longitude }
+                } else null
+                val (lat, lon) = coords ?: (LocationHelper.DHAKA_DEFAULT_LAT to LocationHelper.DHAKA_DEFAULT_LON)
+                WeatherService.fetchCurrentWeather(lat, lon)
+                    .onSuccess { w ->
+                        prefs.saveCachedWeather(w)
+                    }
+                    .onFailure {
+                        // Fail silently on weak/offline networks — keep cached weather visible
+                    }
+            } finally {
+                _isRefreshingWeather.value = false
+            }
+        }
+    }
+
+    // Optional HTTPS Cloud Backup Connector
+    fun saveCloudConnectorConfig(providerName: String, endpointUrl: String, authToken: String, savedMsg: String) {
+        viewModelScope.launch {
+            prefs.saveCloudConnectorConfig(providerName, endpointUrl, authToken)
+            _cloudStatusMessage.value = null
+            _toastMessage.value = savedMsg
+        }
+    }
+
+    fun clearCloudConnectorConfig() {
+        viewModelScope.launch {
+            prefs.clearCloudConnectorConfig()
+            _cloudStatusMessage.value = null
+        }
+    }
+
+    fun testCloudConnection() {
+        viewModelScope.launch {
+            val cfg = prefs.cloudConfigFlow.first()
+            _cloudStatusMessage.value = "Testing…"
+            cloudConnector.testConnection(cfg)
+                .onSuccess { msg ->
+                    _cloudStatusMessage.value = msg
+                    _toastMessage.value = msg
+                }
+                .onFailure { err ->
+                    val m = err.localizedMessage ?: "Connection failed"
+                    _cloudStatusMessage.value = m
+                    _toastMessage.value = m
+                }
+        }
+    }
+
+    fun runCloudBackupNow(successMsg: String) {
+        if (_cloudSyncProgress.value != null) return
+        viewModelScope.launch {
+            val cfg = prefs.cloudConfigFlow.first()
+            _cloudSyncProgress.value = 0.05f
+            _cloudStatusMessage.value = "Uploading backup…"
+            cloudConnector.backupNow(cfg) { p ->
+                _cloudSyncProgress.value = p
+            }.onSuccess { ts ->
+                prefs.setCloudLastSync(ts)
+                _cloudStatusMessage.value = successMsg
+                _toastMessage.value = successMsg
+            }.onFailure { err ->
+                val m = err.localizedMessage ?: "Cloud backup failed"
+                _cloudStatusMessage.value = m
+                _toastMessage.value = m
+            }
+            _cloudSyncProgress.value = null
         }
     }
 

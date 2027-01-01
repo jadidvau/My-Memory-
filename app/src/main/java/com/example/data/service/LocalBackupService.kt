@@ -29,8 +29,30 @@ class LocalBackupService(
     private val context: Context,
     private val db: PerfectMemoryDatabase
 ) {
+    suspend fun buildBackupJson(): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val payload = buildBackupObject().first.toString(2)
+            Result.success(payload)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun exportToUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val (root, summary) = buildBackupObject()
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                stream.flush()
+            } ?: return@withContext Result.failure(IllegalStateException("Could not open export file."))
+
+            Result.success(summary)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun buildBackupObject(): Pair<JSONObject, String> {
             val notebooks = db.notebookDao().getAll()
             val memories = db.memoryDao().getAll()
             val blocks = db.mediaBlockDao().getAll()
@@ -201,15 +223,8 @@ class LocalBackupService(
                 })
             }
 
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
-                stream.write(root.toString(2).toByteArray(Charsets.UTF_8))
-                stream.flush()
-            } ?: return@withContext Result.failure(IllegalStateException("Could not open export file."))
-
-            Result.success("Exported ${notebooks.size} notebooks, ${journeys.size} journeys, ${memories.size} entries, ${mediaItems.size} media, ${pins.size} pins.")
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            val summary = "Exported ${notebooks.size} notebooks, ${journeys.size} journeys, ${memories.size} entries, ${mediaItems.size} media, ${pins.size} pins."
+            return root to summary
     }
 
     suspend fun importFromUri(uri: Uri): Result<BackupImportResult> = withContext(Dispatchers.IO) {

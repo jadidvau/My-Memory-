@@ -80,9 +80,11 @@ import com.example.data.model.FieldSession
 import com.example.data.service.FieldLiveStatus
 import com.example.data.service.FieldPhase
 import com.example.data.service.LfeScheduleTemplate
+import com.example.data.service.LiveWeather
 import com.example.data.service.PdfBookExporter
 import com.example.ui.components.AnimatedProgressRing
 import com.example.ui.components.BookCompilerDialog
+import com.example.ui.components.LiveWeatherPill
 import com.example.ui.components.SmartDailyPageData
 import com.example.ui.components.SmartDailyPageDialog
 import com.example.ui.components.ambientPaperShimmer
@@ -109,7 +111,10 @@ fun FieldPlanScreen(
     onCreateOrOpenJourney: () -> Unit,
     onShowMessage: (String) -> Unit,
     currentThemeId: AppThemeId = AppThemeId.ALABASTER,
-    onCompile12DayBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> }
+    onCompile12DayBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> },
+    liveWeather: LiveWeather? = null,
+    isRefreshingWeather: Boolean = false,
+    onRefreshWeather: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -157,7 +162,7 @@ fun FieldPlanScreen(
             IconButton(onClick = onBack, modifier = Modifier.testTag("field_plan_back_button")) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.back)
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = LfeScheduleTemplate.PROGRAM_CODE,
                     fontFamily = LoraFontFamily,
@@ -167,12 +172,24 @@ fun FieldPlanScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = LfeScheduleTemplate.PROGRAM_DATE_SPAN,
-                    fontFamily = s.uiFont(InterFontFamily),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = LfeScheduleTemplate.PROGRAM_DATE_SPAN,
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    LiveWeatherPill(
+                        weather = liveWeather,
+                        isRefreshing = isRefreshingWeather,
+                        onRefresh = onRefreshWeather
+                    )
+                }
             }
             if (sessions.isNotEmpty()) {
                 IconButton(
@@ -449,8 +466,8 @@ fun FieldPlanScreen(
 
     if (showSmartDayPage) {
         SmartDailyPageDialog(
-            data = remember(selectedDay, dayLabel, daySessions, s.isBangla) {
-                SmartDailyPageData.fromFieldDay(selectedDay, dayLabel, daySessions, s.isBangla)
+            data = remember(selectedDay, dayLabel, daySessions, s.isBangla, liveWeather) {
+                SmartDailyPageData.fromFieldDay(selectedDay, dayLabel, daySessions, s.isBangla, liveWeather?.formatStamp(s.isBangla).orEmpty())
             },
             onDismiss = { showSmartDayPage = false }
         )

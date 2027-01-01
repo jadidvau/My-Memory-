@@ -107,20 +107,24 @@ import com.example.data.model.TripExpense
 import com.example.data.model.moodById
 import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
+import com.example.data.service.LiveWeather
 import com.example.data.service.LocationHelper
 import com.example.data.service.MapSearchService
 import com.example.data.service.NominatimPlaceResult
 import com.example.data.service.PdfBookExporter
+import com.example.data.service.RouteResult
 import com.example.ui.components.AudioVoiceNoteCard
 import com.example.ui.components.BookCompilerDialog
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
+import com.example.ui.components.LinkPreviewChips
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.PeopleTagsInput
 import com.example.ui.components.SmartDailyPageData
 import com.example.ui.components.SmartDailyPageDialog
+import com.example.ui.components.TranslateBnEnButton
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -150,7 +154,8 @@ fun JourneyDetailScreen(
     onDeleteExpense: (String) -> Unit = {},
     onExportPdf: () -> Unit = {},
     currentThemeId: AppThemeId = AppThemeId.ALABASTER,
-    onCompileBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> }
+    onCompileBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> },
+    liveWeather: LiveWeather? = null
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -176,6 +181,13 @@ fun JourneyDetailScreen(
     val playSpeed by audioPlayer.playbackSpeed.collectAsState()
 
     val nodes = journey.nodes
+    var journeyRoute by remember { mutableStateOf<RouteResult?>(null) }
+    androidx.compose.runtime.LaunchedEffect(nodes) {
+        val pts = nodes.mapNotNull { n ->
+            if (n.latitude != null && n.longitude != null) n.latitude to n.longitude else null
+        }
+        journeyRoute = if (pts.size >= 2) MapSearchService.fetchRoute(pts) else null
+    }
 
     Box(
         modifier = Modifier
@@ -264,7 +276,18 @@ fun JourneyDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (journey.subtitle.isNotBlank()) {
+                        val routeSummary = journeyRoute?.let { MapSearchService.formatRoadSummary(it, s.isBangla) }
+                        if (routeSummary != null) {
+                            Text(
+                                text = "${s.roadRouteBadge}: $routeSummary",
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (journey.subtitle.isNotBlank()) {
                             Text(
                                 text = journey.subtitle,
                                 fontFamily = fontForText(journey.subtitle, s.uiFont(InterFontFamily)),
@@ -657,7 +680,9 @@ fun JourneyDetailScreen(
 
     if (showSmartPage) {
         SmartDailyPageDialog(
-            data = remember(journey, s.isBangla) { SmartDailyPageData.fromJourney(journey, s.isBangla) },
+            data = remember(journey, s.isBangla, liveWeather) {
+                SmartDailyPageData.fromJourney(journey, s.isBangla, liveWeather?.formatStamp(s.isBangla).orEmpty())
+            },
             onDismiss = { showSmartPage = false }
         )
     }
@@ -1118,6 +1143,21 @@ fun JourneyNodeEditorDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(s.notesLabel, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TranslateBnEnButton(
+                        textProvider = { notes },
+                        onTranslated = { translated, _, toLang ->
+                            notes = translated
+                            onShowMessage("${s.translateReplacedMsg} ${if (toLang == "bn") s.langBanglaLabel else s.langEnglishLabel}")
+                        },
+                        onError = onShowMessage
+                    )
+                }
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -1127,6 +1167,7 @@ fun JourneyNodeEditorDialog(
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, unfocusedBorderColor = palette.hairline),
                     modifier = Modifier.fillMaxWidth()
                 )
+                LinkPreviewChips(text = notes)
 
                 PeopleTagsInput(
                     people = people.toList(),

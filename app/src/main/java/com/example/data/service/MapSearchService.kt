@@ -30,18 +30,34 @@ object MapSearchService {
         .build()
 
     private val searchCache = LinkedHashMap<String, List<NominatimPlaceResult>>()
+    private val routeCache = LinkedHashMap<String, RouteResult>()
 
-    suspend fun searchPlaces(query: String): Result<List<NominatimPlaceResult>> = withContext(Dispatchers.IO) {
+    suspend fun searchPlaces(
+        query: String,
+        biasLat: Double? = null,
+        biasLon: Double? = null,
+        preferBangladesh: Boolean = true
+    ): Result<List<NominatimPlaceResult>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext Result.success(emptyList())
-        val cacheKey = trimmed.lowercase()
+        val biasKey = if (biasLat != null && biasLon != null) "${"%.1f".format(java.util.Locale.US, biasLat)},${"%.1f".format(java.util.Locale.US, biasLon)}" else "bd"
+        val cacheKey = "${trimmed.lowercase()}|$preferBangladesh|$biasKey"
         synchronized(searchCache) {
             searchCache[cacheKey]?.let { return@withContext Result.success(it) }
         }
 
         try {
             val encoded = URLEncoder.encode(trimmed, "UTF-8")
-            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=1&q=$encoded"
+            val countryParam = if (preferBangladesh) "&countrycodes=bd" else ""
+            val viewboxParam = if (biasLat != null && biasLon != null) {
+                val delta = 0.65
+                val left = "%.4f".format(java.util.Locale.US, biasLon - delta)
+                val right = "%.4f".format(java.util.Locale.US, biasLon + delta)
+                val top = "%.4f".format(java.util.Locale.US, biasLat + delta)
+                val bottom = "%.4f".format(java.util.Locale.US, biasLat - delta)
+                "&viewbox=$left,$top,$right,$bottom&bounded=0"
+            } else ""
+            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&addressdetails=1$countryParam$viewboxParam&q=$encoded"
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "PerfectMemory-Android")
@@ -91,6 +107,7 @@ object MapSearchService {
 
     /**
      * Queries public OSRM routing API for a road polyline between waypoints.
+     * Caches successful routes in memory so weak/dropped mobile data stays smooth.
      * Falls back cleanly to a straight-line polyline when offline or unreachable.
      */
     suspend fun fetchRoute(
@@ -98,6 +115,12 @@ object MapSearchService {
     ): RouteResult = withContext(Dispatchers.IO) {
         if (waypoints.size < 2) {
             return@withContext RouteResult(waypoints, 0.0, null, isFallback = true)
+        }
+        val cacheKey = waypoints.joinToString(";") { (lat, lon) ->
+            "${"%.4f".format(java.util.Locale.US, lat)},${"%.4f".format(java.util.Locale.US, lon)}"
+        }
+        synchronized(routeCache) {
+            routeCache[cacheKey]?.let { return@withContext it }
         }
         val straightDist = waypoints.zipWithNext().sumOf { (a, b) ->
             LocationHelper.distanceMeters(a.first, a.second, b.first, b.second)
@@ -133,7 +156,14 @@ object MapSearchService {
                     }
                 }
                 if (polyPoints.size >= 2) {
-                    RouteResult(polyPoints, distance, duration, isFallback = false)
+                    val res = RouteResult(polyPoints, distance, duration, isFallback = false)
+                    synchronized(routeCache) {
+                        if (routeCache.size > 30) {
+                            routeCache.keys.firstOrNull()?.let { routeCache.remove(it) }
+                        }
+                        routeCache[cacheKey] = res
+                    }
+                    res
                 } else {
                     RouteResult(waypoints, straightDist, null, isFallback = true)
                 }
@@ -141,5 +171,18 @@ object MapSearchService {
         } catch (_: Exception) {
             RouteResult(waypoints, straightDist, null, isFallback = true)
         }
+    }
+
+    fun formatRoadSummary(route: RouteResult, isBangla: Boolean = false): String {
+        val distKm = route.distanceMeters / 1000.0
+        val distLabel = if (distKm < 1.0) {
+            val m = route.distanceMeters.toInt()
+            if (isBangla) "$m মিটার" else "$m m"
+        } else {
+            val fmt = "%.1f".format(java.util.Locale.US, distKm)
+            if (isBangla) "$fmt কিমি" else "$fmt km"
+        }
+        val eta = LocationHelper.estimateEtaText(route.distanceMeters, route.durationSeconds, isBangla)
+        return "$distLabel • $eta"
     }
 }

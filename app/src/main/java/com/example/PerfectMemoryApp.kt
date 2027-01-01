@@ -6,6 +6,7 @@ import com.example.data.local.PreferencesManager
 import com.example.data.repository.MemoryRepository
 import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
+import com.example.data.service.CloudBackupConnectorService
 import com.example.data.service.GitHubUpdateService
 import com.example.data.service.LocalBackupService
 import org.osmdroid.config.Configuration
@@ -16,6 +17,7 @@ class AppContainer(app: Application) {
     val preferences: PreferencesManager = PreferencesManager(app)
     val repository: MemoryRepository = MemoryRepository(app, database)
     val backupService: LocalBackupService = LocalBackupService(app, database)
+    val cloudBackupConnector: CloudBackupConnectorService = CloudBackupConnectorService(backupService)
     val gitHubUpdateService: GitHubUpdateService = GitHubUpdateService()
     val audioRecorder: AudioRecorderManager = AudioRecorderManager(app)
     val audioPlayer: AudioPlayerManager = AudioPlayerManager()

@@ -142,7 +142,7 @@ data class SmartDailyPageData(
             )
         }
 
-        fun fromJourney(journey: Journey, isBangla: Boolean): SmartDailyPageData {
+        fun fromJourney(journey: Journey, isBangla: Boolean, weatherStamp: String = ""): SmartDailyPageData {
             val nodes = journey.nodes.sortedWith(compareBy({ it.sortOrder }, { it.arrivedAt }))
             val combinedText = nodes.joinToString("\n\n") { n ->
                 buildString {
@@ -175,7 +175,10 @@ data class SmartDailyPageData(
                 title = journey.title,
                 dateStamp = dateStamp,
                 moodId = dominantMood,
-                weatherOrTimeSummary = "${nodes.size} ${if (nodes.size == 1) "stop" else "stops"} • ${analysis.energyLabel}",
+                weatherOrTimeSummary = buildString {
+                    append("${nodes.size} ${if (nodes.size == 1) "stop" else "stops"} • ${analysis.energyLabel}")
+                    if (weatherStamp.isNotBlank()) append(" • $weatherStamp")
+                },
                 storyBody = combinedText,
                 pullQuote = analysis.pullQuote,
                 language = analysis.language,
@@ -192,7 +195,7 @@ data class SmartDailyPageData(
             )
         }
 
-        fun fromFieldDay(dayNumber: Int, dayLabel: String, daySessions: List<FieldSession>, isBangla: Boolean): SmartDailyPageData {
+        fun fromFieldDay(dayNumber: Int, dayLabel: String, daySessions: List<FieldSession>, isBangla: Boolean, weatherStamp: String = ""): SmartDailyPageData {
             val sorted = daySessions.sortedBy { it.sortOrder }
             val storyBody = sorted.mapNotNull { fs ->
                 val parts = buildList {
@@ -236,7 +239,7 @@ data class SmartDailyPageData(
                 title = if (isBangla) "দিন $dayNumber — $dayLabel" else "Day $dayNumber — $dayLabel",
                 dateStamp = dayLabel,
                 moodId = analysis.suggestedMoodId,
-                weatherOrTimeSummary = timeSummary,
+                weatherOrTimeSummary = if (weatherStamp.isNotBlank()) "$timeSummary • $weatherStamp" else timeSummary,
                 storyBody = storyBody,
                 pullQuote = analysis.pullQuote,
                 language = analysis.language,

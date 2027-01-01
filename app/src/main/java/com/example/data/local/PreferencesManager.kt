@@ -26,6 +26,24 @@ class PreferencesManager(private val context: Context) {
         val GITHUB_REPO = stringPreferencesKey("github_repo")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
+        val CLOUD_PROVIDER = stringPreferencesKey("cloud_provider_name")
+        val CLOUD_ENDPOINT = stringPreferencesKey("cloud_endpoint_url")
+        val CLOUD_TOKEN = stringPreferencesKey("cloud_auth_token")
+        val CLOUD_LAST_SYNC = longPreferencesKey("cloud_last_sync_ms")
+    }
+
+    val cachedWeatherFlow: Flow<com.example.data.service.LiveWeather?> = context.dataStore.data.map { prefs ->
+        com.example.data.service.LiveWeather.fromJsonString(prefs[Keys.CACHED_WEATHER_JSON])
+    }
+
+    val cloudConfigFlow: Flow<com.example.data.service.CloudConnectorConfig> = context.dataStore.data.map { prefs ->
+        com.example.data.service.CloudConnectorConfig(
+            providerName = prefs[Keys.CLOUD_PROVIDER]?.ifBlank { "Custom HTTPS" } ?: "Custom HTTPS",
+            endpointUrl = prefs[Keys.CLOUD_ENDPOINT].orEmpty(),
+            authToken = prefs[Keys.CLOUD_TOKEN].orEmpty(),
+            lastSyncedAtMs = prefs[Keys.CLOUD_LAST_SYNC] ?: 0L
+        )
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -83,5 +101,30 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setLastUpdateCheck(timestampMs: Long) {
         context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK] = timestampMs }
+    }
+
+    suspend fun saveCachedWeather(weather: com.example.data.service.LiveWeather) {
+        context.dataStore.edit { it[Keys.CACHED_WEATHER_JSON] = weather.toJsonString() }
+    }
+
+    suspend fun saveCloudConnectorConfig(providerName: String, endpointUrl: String, authToken: String) {
+        context.dataStore.edit {
+            it[Keys.CLOUD_PROVIDER] = providerName.trim().ifBlank { "Custom HTTPS" }
+            it[Keys.CLOUD_ENDPOINT] = endpointUrl.trim()
+            it[Keys.CLOUD_TOKEN] = authToken.trim()
+        }
+    }
+
+    suspend fun setCloudLastSync(timestampMs: Long) {
+        context.dataStore.edit { it[Keys.CLOUD_LAST_SYNC] = timestampMs }
+    }
+
+    suspend fun clearCloudConnectorConfig() {
+        context.dataStore.edit {
+            it.remove(Keys.CLOUD_PROVIDER)
+            it.remove(Keys.CLOUD_ENDPOINT)
+            it.remove(Keys.CLOUD_TOKEN)
+            it.remove(Keys.CLOUD_LAST_SYNC)
+        }
     }
 }

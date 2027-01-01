@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.LightMode
@@ -34,13 +36,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +74,8 @@ import com.example.data.model.AppSettings
 import com.example.data.model.AppThemeId
 import com.example.data.model.StorageStats
 import com.example.data.model.UpdateCheckState
+import com.example.data.service.CloudConnectorConfig
+import com.example.ui.components.DateFormatters
 import com.example.ui.components.formatBytes
 import com.example.ui.components.tactilePressScale
 import com.example.ui.theme.AllThemePreviews
@@ -88,7 +98,14 @@ fun SettingsScreen(
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
-    onCheckForUpdates: () -> Unit
+    onCheckForUpdates: () -> Unit,
+    cloudConfig: CloudConnectorConfig = CloudConnectorConfig(),
+    cloudSyncProgress: Float? = null,
+    cloudStatusMessage: String? = null,
+    onSaveCloudConfig: (provider: String, url: String, token: String) -> Unit = { _, _, _ -> },
+    onClearCloudConfig: () -> Unit = {},
+    onTestCloudConnection: () -> Unit = {},
+    onCloudBackupNow: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -279,12 +296,146 @@ fun SettingsScreen(
             }
 
             item {
+                var expanded by remember { mutableStateOf(false) }
+                var providerDraft by remember(cloudConfig.providerName) { mutableStateOf(cloudConfig.providerName) }
+                var endpointDraft by remember(cloudConfig.endpointUrl) { mutableStateOf(cloudConfig.endpointUrl) }
+                var tokenDraft by remember(cloudConfig.authToken) { mutableStateOf(cloudConfig.authToken) }
+
                 EditorialSectionCard(s.cloudSyncSection, modifier = Modifier.widthIn(max = 680.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Outlined.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(
+                            imageVector = if (cloudConfig.isConfigured) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                            contentDescription = null,
+                            tint = if (cloudConfig.isConfigured) palette.positive else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(s.cloudSyncTitle, fontFamily = s.uiFont(InterFontFamily), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text(s.cloudSyncBody, fontFamily = s.uiFont(InterFontFamily), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (cloudConfig.isConfigured) cloudConfig.providerName else s.cloudSyncTitle,
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = when {
+                                    cloudConfig.lastSyncedAtMs > 0L -> "${s.cloudLastSyncedPrefix} ${DateFormatters.shortDate(cloudConfig.lastSyncedAtMs)} • ${DateFormatters.time(cloudConfig.lastSyncedAtMs)}"
+                                    cloudConfig.isConfigured -> cloudConfig.endpointUrl
+                                    else -> s.cloudNotConfigured
+                                },
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(
+                                text = if (expanded) s.close else s.edit,
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 12.sp,
+                                color = palette.accent
+                            )
+                        }
+                    }
+
+                    if (!cloudStatusMessage.isNullOrBlank()) {
+                        Text(
+                            text = cloudStatusMessage,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = 11.sp,
+                            color = palette.accent
+                        )
+                    }
+
+                    if (cloudSyncProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { cloudSyncProgress.coerceIn(0f, 1f) },
+                            color = palette.accent,
+                            trackColor = palette.accentSoft,
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+                        )
+                    }
+
+                    if (expanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = providerDraft,
+                                onValueChange = { providerDraft = it },
+                                label = { Text(s.cloudProviderLabel, fontSize = 11.sp) },
+                                placeholder = { Text("Google Drive / Supabase / Firebase", fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, unfocusedBorderColor = palette.hairline),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = endpointDraft,
+                                onValueChange = { endpointDraft = it },
+                                label = { Text(s.cloudEndpointLabel, fontSize = 11.sp) },
+                                placeholder = { Text("https://...", fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, unfocusedBorderColor = palette.hairline),
+                                modifier = Modifier.fillMaxWidth().testTag("cloud_endpoint_input")
+                            )
+                            OutlinedTextField(
+                                value = tokenDraft,
+                                onValueChange = { tokenDraft = it },
+                                label = { Text(s.cloudTokenLabel, fontSize = 11.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accent, unfocusedBorderColor = palette.hairline),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        onSaveCloudConfig(providerDraft, endpointDraft, tokenDraft)
+                                        expanded = false
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Text(s.cloudSaveBtn, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (cloudConfig.isConfigured) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onClearCloudConfig()
+                                            endpointDraft = ""
+                                            tokenDraft = ""
+                                            expanded = false
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.height(46.dp)
+                                    ) {
+                                        Text(s.cloudDisconnectBtn, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (cloudConfig.isConfigured) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onTestCloudConnection,
+                                enabled = cloudSyncProgress == null,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text(s.cloudTestBtn, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = palette.accent, maxLines = 1)
+                            }
+                            Button(
+                                onClick = onCloudBackupNow,
+                                enabled = cloudSyncProgress == null,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("cloud_backup_now_button")
+                            ) {
+                                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(s.cloudBackupNowBtn, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         }
                     }
                 }

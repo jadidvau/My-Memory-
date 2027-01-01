@@ -65,6 +65,7 @@ import com.example.ui.components.AudioVoiceNoteCard
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
+import com.example.ui.components.LinkPreviewChips
 import com.example.ui.components.NewNotebookDialog
 import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.SmartDailyPageData
@@ -205,8 +206,16 @@ fun NotebookScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            text = "${DateFormatters.fullDate(entry.createdAt)} • ${mood.label}",
-                                            fontFamily = InterFontFamily,
+                                            text = buildString {
+                                                append(DateFormatters.fullDate(entry.createdAt))
+                                                append(" • ")
+                                                append(mood.label)
+                                                if (entry.weatherLabel.isNotBlank()) {
+                                                    append(" • ")
+                                                    append(entry.weatherLabel)
+                                                }
+                                            },
+                                            fontFamily = s.uiFont(InterFontFamily),
                                             fontSize = 11.sp,
                                             color = palette.accent
                                         )
@@ -233,13 +242,16 @@ fun NotebookScreen(
                                     when (block.type) {
                                         BlockType.TEXT -> {
                                             if (block.content.isNotBlank()) {
-                                                Text(
-                                                    text = block.content,
-                                                    fontFamily = fontForText(block.content, InterFontFamily),
-                                                    fontSize = 15.sp,
-                                                    lineHeight = 24.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(
+                                                        text = block.content,
+                                                        fontFamily = fontForText(block.content, InterFontFamily),
+                                                        fontSize = 15.sp,
+                                                        lineHeight = 24.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    LinkPreviewChips(text = block.content)
+                                                }
                                             }
                                         }
                                         BlockType.PHOTO -> {

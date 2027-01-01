@@ -75,6 +75,11 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val activeUpdatePopup by viewModel.activeUpdatePopup.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val isImportingMedia by viewModel.isImportingMedia.collectAsStateWithLifecycle()
+    val liveWeather by viewModel.liveWeather.collectAsStateWithLifecycle()
+    val isRefreshingWeather by viewModel.isRefreshingWeather.collectAsStateWithLifecycle()
+    val cloudConfig by viewModel.cloudConfig.collectAsStateWithLifecycle()
+    val cloudSyncProgress by viewModel.cloudSyncProgress.collectAsStateWithLifecycle()
+    val cloudStatusMessage by viewModel.cloudStatusMessage.collectAsStateWithLifecycle()
 
     var focusLatLon by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var activeRouteJourneyId by remember { mutableStateOf<String?>(null) }
@@ -139,7 +144,10 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                             viewModel.createOrOpenJourneyFromLfe { jId ->
                                 navController.navigate("journey/$jId")
                             }
-                        }
+                        },
+                        liveWeather = liveWeather,
+                        isRefreshingWeather = isRefreshingWeather,
+                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) }
                     )
                 }
 
@@ -226,7 +234,10 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                                 navController.navigate("journey/$jId")
                             }
                         },
-                        onShowMessage = viewModel::showToast
+                        onShowMessage = viewModel::showToast,
+                        liveWeather = liveWeather,
+                        isRefreshingWeather = isRefreshingWeather,
+                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) }
                     )
                 }
 
@@ -264,7 +275,18 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onExportBackup = viewModel::exportBackup,
                         onImportBackup = viewModel::importBackup,
                         onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
-                        onCheckForUpdates = { viewModel.checkForUpdates(silent = false) }
+                        onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
+                        cloudConfig = cloudConfig,
+                        cloudSyncProgress = cloudSyncProgress,
+                        cloudStatusMessage = cloudStatusMessage,
+                        onSaveCloudConfig = { provider, url, token ->
+                            viewModel.saveCloudConnectorConfig(provider, url, token, appStrings.cloudConfigSaved)
+                        },
+                        onClearCloudConfig = viewModel::clearCloudConnectorConfig,
+                        onTestCloudConnection = viewModel::testCloudConnection,
+                        onCloudBackupNow = {
+                            viewModel.runCloudBackupNow(appStrings.cloudBackupSuccess)
+                        }
                     )
                 }
 
@@ -324,7 +346,8 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                                     shareTitle = appStrings.pdfReadyTitle,
                                     errorMsg = appStrings.pdfExportFailed
                                 )
-                            }
+                            },
+                            liveWeather = liveWeather
                         )
                     }
                 }
@@ -401,7 +424,8 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onBack = { navController.popBackStack() },
                         onSave = { saved ->
                             viewModel.saveMemoryEntry(saved) { navController.popBackStack() }
-                        }
+                        },
+                        liveWeather = liveWeather
                     )
                 }
             }

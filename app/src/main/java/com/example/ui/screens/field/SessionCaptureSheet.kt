@@ -88,10 +88,12 @@ import com.example.data.service.PdfBookExporter
 import com.example.data.service.SmartJournalParser
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
+import com.example.ui.components.LinkPreviewChips
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.PeopleTagsInput
 import com.example.ui.components.SmartInsightsStrip
+import com.example.ui.components.TranslateBnEnButton
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
@@ -437,6 +439,14 @@ fun SessionCaptureSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        TranslateBnEnButton(
+                            textProvider = { notes },
+                            onTranslated = { translated, _, toLang ->
+                                notes = translated
+                                onShowMessage("${s.translateReplacedMsg} ${if (toLang == "bn") s.langBanglaLabel else s.langEnglishLabel}")
+                            },
+                            onError = onShowMessage
+                        )
                         Box(
                             modifier = Modifier
                                 .height(36.dp)
@@ -485,6 +495,7 @@ fun SessionCaptureSheet(
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("session_notes_input")
                 )
+                LinkPreviewChips(text = notes)
 
                 val smartAnalysis = remember(notes, keyObservation, savedPeople) {
                     SmartJournalParser.analyze(

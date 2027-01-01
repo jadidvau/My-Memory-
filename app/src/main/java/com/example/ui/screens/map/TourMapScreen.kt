@@ -104,6 +104,9 @@ import com.example.data.service.AudioRecorderManager
 import com.example.data.service.LocationHelper
 import com.example.data.service.MapSearchService
 import com.example.data.service.NominatimPlaceResult
+import com.example.data.service.PoiCategory
+import com.example.data.service.PoiResult
+import com.example.data.service.PoiSearchService
 import com.example.data.service.RouteResult
 import com.example.ui.components.DateFormatters
 import com.example.ui.screens.journey.CreateEditJourneyDialog
@@ -170,9 +173,16 @@ fun TourMapScreen(
     var isSearching by remember { mutableStateOf(false) }
     var selectedSearchPlace by remember { mutableStateOf<NominatimPlaceResult?>(null) }
 
-    // Active OSRM route state (from live GPS to tapped pin)
+    // Active OSRM route state (from live GPS to tapped pin or multi-stop Journey)
     var activeNavRoute by remember { mutableStateOf<RouteResult?>(null) }
+    var activeJourneyRoute by remember { mutableStateOf<RouteResult?>(null) }
     var isFetchingRoute by remember { mutableStateOf(false) }
+
+    // Nearby POI Discovery (Overpass API)
+    var activePoiCategory by remember { mutableStateOf<PoiCategory?>(null) }
+    var poiResults by remember { mutableStateOf<List<PoiResult>>(emptyList()) }
+    var isLoadingPois by remember { mutableStateOf(false) }
+    var selectedPoi by remember { mutableStateOf<PoiResult?>(null) }
 
     // Animated pin drop feedback
     var showPinDropAnim by remember { mutableStateOf(false) }
@@ -231,7 +241,7 @@ fun TourMapScreen(
         }
     }
 
-    // Debounced Nominatim place search
+    // Debounced Nominatim place search (Bangladesh-biased around live GPS)
     LaunchedEffect(searchQuery) {
         val q = searchQuery.trim()
         if (q.length < 2) {
@@ -240,13 +250,60 @@ fun TourMapScreen(
             return@LaunchedEffect
         }
         isSearching = true
-        delay(420L)
-        MapSearchService.searchPlaces(q)
+        delay(380L)
+        val biasLat = liveLocation?.latitude ?: mapViewRef?.mapCenter?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
+        val biasLon = liveLocation?.longitude ?: mapViewRef?.mapCenter?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+        MapSearchService.searchPlaces(q, biasLat = biasLat, biasLon = biasLon, preferBangladesh = true)
             .onSuccess { searchResults = it }
             .onFailure {
                 searchResults = emptyList()
             }
         isSearching = false
+    }
+
+    // Real OSRM road route for active Journal Tree (replaces straight dashed line)
+    LaunchedEffect(activeJourney?.id, activeJourney?.nodes?.size) {
+        val j = activeJourney
+        if (j == null) {
+            activeJourneyRoute = null
+            return@LaunchedEffect
+        }
+        val waypoints = j.nodes.mapNotNull { n ->
+            if (n.latitude != null && n.longitude != null) n.latitude to n.longitude else null
+        }
+        if (waypoints.size >= 2) {
+            activeJourneyRoute = MapSearchService.fetchRoute(waypoints)
+        } else {
+            activeJourneyRoute = null
+        }
+    }
+
+    fun togglePoiCategory(cat: PoiCategory) {
+        if (activePoiCategory == cat) {
+            activePoiCategory = null
+            poiResults = emptyList()
+            selectedPoi = null
+            return
+        }
+        activePoiCategory = cat
+        selectedPoi = null
+        isLoadingPois = true
+        val centerLat = liveLocation?.latitude ?: mapViewRef?.mapCenter?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
+        val centerLon = liveLocation?.longitude ?: mapViewRef?.mapCenter?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+        scope.launch {
+            PoiSearchService.fetchNearbyPois(centerLat, centerLon, cat, radiusMeters = 3500)
+                .onSuccess { list ->
+                    poiResults = list
+                    if (list.isEmpty()) {
+                        onShowMessage(s.noNearbyPoisFound)
+                    }
+                }
+                .onFailure {
+                    poiResults = emptyList()
+                    onShowMessage(s.poiOfflineError)
+                }
+            isLoadingPois = false
+        }
     }
 
     fun triggerAnimatedPinDrop(lat: Double, lon: Double) {
@@ -334,13 +391,15 @@ fun TourMapScreen(
         }
     }
 
-    // Refresh overlays cleanly whenever pins, entries, GPS dot, search spot, or routes change
+    // Refresh overlays cleanly whenever pins, entries, GPS dot, search spot, POIs, or routes change
     LaunchedEffect(
         mapPins,
         entriesWithLocation,
         activeJourney,
+        activeJourneyRoute,
         activeNavRoute,
         selectedSearchPlace,
+        poiResults,
         liveLocation,
         mapViewRef,
         pulseAlpha
@@ -372,14 +431,28 @@ fun TourMapScreen(
             mv.overlays.add(dotMarker)
         }
 
-        // 2. Active Journey Route Polyline (Start -> Stop 1 -> Stop 2 -> Destination)
+        // 2. Active Journey Road Route Polyline (OSRM real turn-by-turn road geometry)
         activeJourney?.let { journey ->
             val geoNodes = journey.nodes.filter { it.latitude != null && it.longitude != null }
-            if (geoNodes.size >= 2) {
+            val roadPts = activeJourneyRoute?.points?.takeIf { it.size >= 2 }
+            if (roadPts != null) {
+                val poly = Polyline(mv).apply {
+                    setPoints(roadPts.map { GeoPoint(it.first, it.second) })
+                    outlinePaint.color = AndroidColor.parseColor("#8C6A3F")
+                    outlinePaint.strokeWidth = 10f
+                    if (activeJourneyRoute?.isFallback == true) {
+                        outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(20f, 12f), 0f)
+                    }
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                }
+                mv.overlays.add(poly)
+            } else if (geoNodes.size >= 2) {
                 val poly = Polyline(mv).apply {
                     setPoints(geoNodes.map { GeoPoint(it.latitude!!, it.longitude!!) })
                     outlinePaint.color = AndroidColor.parseColor("#8C6A3F")
-                    outlinePaint.strokeWidth = 9f
+                    outlinePaint.strokeWidth = 8f
+                    outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(18f, 12f), 0f)
                     outlinePaint.strokeCap = Paint.Cap.ROUND
                     outlinePaint.strokeJoin = Paint.Join.ROUND
                 }
@@ -469,6 +542,26 @@ fun TourMapScreen(
             mv.overlays.add(marker)
         }
 
+        // 7. Nearby Overpass POI discovery markers
+        poiResults.forEach { poi ->
+            val marker = Marker(mv).apply {
+                position = GeoPoint(poi.latitude, poi.longitude)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                title = poi.name
+                icon = createPinDrawable(AndroidColor.parseColor(poi.category.markerHex))
+                setOnMarkerClickListener { _, _ ->
+                    selectedPin = null
+                    selectedEntry = null
+                    selectedSearchPlace = null
+                    selectedPoi = poi
+                    activeNavRoute = null
+                    mv.controller.animateTo(position, mv.zoomLevelDouble.coerceAtLeast(15.0), 400L)
+                    true
+                }
+            }
+            mv.overlays.add(marker)
+        }
+
         mv.invalidate()
     }
 
@@ -523,6 +616,7 @@ fun TourMapScreen(
                         override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
                             selectedPin = null
                             selectedEntry = null
+                            selectedPoi = null
                             searchResults = emptyList()
                             return false
                         }
@@ -639,7 +733,60 @@ fun TourMapScreen(
                 }
             }
 
-            // Small GPS accuracy badge + Active Journey Route banner
+            // Quick one-tap Nearby POI Filter Chips (Overpass API)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PoiCategory.entries.forEach { cat ->
+                    val active = activePoiCategory == cat
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (active) palette.accent else MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                if (active) palette.accent else palette.hairline,
+                                RoundedCornerShape(50)
+                            )
+                            .clickable { togglePoiCategory(cat) }
+                            .testTag("poi_chip_${cat.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (active && isLoadingPois) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) Color.White else Color(AndroidColor.parseColor(cat.markerHex)))
+                                )
+                            }
+                            Text(
+                                text = cat.label(s.isBangla),
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Small GPS accuracy badge + Active Journey Route banner (with real OSRM km/ETA)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 liveLocation?.let { loc ->
                     Surface(
@@ -658,6 +805,7 @@ fun TourMapScreen(
                     }
                 }
                 activeJourney?.let { journey ->
+                    val roadSummary = activeJourneyRoute?.let { MapSearchService.formatRoadSummary(it, s.isBangla) }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = palette.accent,
@@ -670,7 +818,7 @@ fun TourMapScreen(
                         ) {
                             Icon(Icons.Outlined.AltRoute, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                             Text(
-                                text = journey.title,
+                                text = if (roadSummary != null) "${journey.title} • $roadSummary" else journey.title,
                                 color = Color.White,
                                 fontFamily = s.uiFont(InterFontFamily),
                                 fontSize = 11.sp,
@@ -691,7 +839,7 @@ fun TourMapScreen(
         }
 
         // Right-side Floating Action Buttons stack: Start Journey Node, Drop Pin Here, Locate Me
-        val sheetVisible = selectedPin != null || selectedEntry != null || selectedSearchPlace != null
+        val sheetVisible = selectedPin != null || selectedEntry != null || selectedSearchPlace != null || selectedPoi != null
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -948,6 +1096,97 @@ fun TourMapScreen(
                             ) {
                                 Text(s.openEntry, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp)
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Sheet Card for selected Nearby Overpass POI
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selectedPoi != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 14.dp, end = 14.dp, bottom = 78.dp)
+        ) {
+            selectedPoi?.let { poi ->
+                val rawDist = activeNavRoute?.distanceMeters ?: liveLocation?.let {
+                    LocationHelper.distanceMeters(it.latitude, it.longitude, poi.latitude, poi.longitude)
+                }
+                val distText = rawDist?.let { LocationHelper.formatDistance(it, s.isBangla) }
+                val etaText = rawDist?.let { LocationHelper.estimateEtaText(it, activeNavRoute?.durationSeconds, s.isBangla) }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, palette.hairline, RoundedCornerShape(14.dp))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(AndroidColor.parseColor(poi.category.markerHex)))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(poi.name, fontFamily = s.uiFont(LoraFontFamily), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = buildString {
+                                        append(poi.category.label(s.isBangla))
+                                        if (poi.subtitle.isNotBlank()) append(" • ${poi.subtitle}")
+                                        if (distText != null) append(" • $distText")
+                                        if (etaText != null) append(" • $etaText")
+                                    },
+                                    fontFamily = s.uiFont(InterFontFamily),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { selectedPoi = null; activeNavRoute = null }) {
+                                Icon(Icons.Outlined.Close, contentDescription = s.close, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { requestRouteTo(poi.latitude, poi.longitude) },
+                                enabled = !isFetchingRoute,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Outlined.Directions, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(s.routeHere, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = palette.accent, maxLines = 1)
+                            }
+                            Button(
+                                onClick = {
+                                    val ok = LocationHelper.launchTurnByTurnNavigation(context, poi.latitude, poi.longitude, poi.name)
+                                    if (!ok) onShowMessage("No navigation app installed.")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Outlined.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(s.turnByTurn, fontFamily = s.uiFont(InterFontFamily), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                draftPinCoords = Triple(poi.latitude, poi.longitude, poi.name)
+                                selectedPoi = null
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(s.pinThisSpot, fontFamily = s.uiFont(InterFontFamily), color = palette.accent, fontSize = 12.sp)
                         }
                     }
                 }

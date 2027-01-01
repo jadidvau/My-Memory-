@@ -88,11 +88,14 @@ import com.example.data.model.SmartSuggestion
 import com.example.data.model.SuggestionKind
 import com.example.data.service.AudioPlayerManager
 import com.example.data.service.AudioRecorderManager
+import com.example.data.service.LiveWeather
 import com.example.data.service.PdfBookExporter
 import com.example.data.service.SmartJournalParser
 import com.example.data.service.SmartSuggestionEngine
 import com.example.ui.components.AudioVoiceNoteCard
+import com.example.ui.components.LinkPreviewChips
 import com.example.ui.components.SmartInsightsStrip
+import com.example.ui.components.TranslateBnEnButton
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FramedPhotoCard
 import com.example.ui.components.FullScreenPhotoViewer
@@ -103,6 +106,7 @@ import com.example.ui.components.WaveformBars
 import com.example.ui.components.formatDuration
 import com.example.ui.components.paperTexture
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.fontForText
@@ -124,11 +128,13 @@ fun MemoryEditorScreen(
     onCopyMedia: suspend (Uri, Boolean) -> Result<String>,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
-    onSave: (MemoryEntry) -> Unit
+    onSave: (MemoryEntry) -> Unit,
+    liveWeather: LiveWeather? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val palette = LocalJournalPalette.current
+    val s = LocalAppStrings.current
 
     val entryId = remember(existingEntry) { existingEntry?.id ?: "mem_${UUID.randomUUID().toString().take(8)}" }
     var title by remember(existingEntry) { mutableStateOf(existingEntry?.title ?: "") }
@@ -139,6 +145,10 @@ fun MemoryEditorScreen(
     var locationName by remember(existingEntry) { mutableStateOf(existingEntry?.locationName) }
     var latitude by remember(existingEntry) { mutableStateOf(existingEntry?.latitude) }
     var longitude by remember(existingEntry) { mutableStateOf(existingEntry?.longitude) }
+    val weatherStamp = remember(existingEntry, liveWeather, s.isBangla) {
+        existingEntry?.weatherLabel?.takeIf { it.isNotBlank() }
+            ?: liveWeather?.formatStamp(s.isBangla).orEmpty()
+    }
 
     val tags = remember(existingEntry) { mutableStateListOf<String>().apply { addAll(existingEntry?.tags.orEmpty()) } }
     val people = remember(existingEntry) { mutableStateListOf<String>().apply { addAll(existingEntry?.people.orEmpty()) } }
@@ -310,7 +320,7 @@ fun MemoryEditorScreen(
                             createdAt = createdAt,
                             updatedAt = System.currentTimeMillis(),
                             moodId = moodId,
-                            weatherLabel = "",
+                            weatherLabel = weatherStamp,
                             tags = tags.toList(),
                             isFavorite = isFavorite,
                             locationName = locationName,
@@ -356,22 +366,52 @@ fun MemoryEditorScreen(
                         Text(DateFormatters.fullDate(createdAt), fontFamily = InterFontFamily, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
 
-                    Text(
-                        text = paperStyle.lowercase().replaceFirstChar { it.uppercase() },
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, palette.hairline, RoundedCornerShape(8.dp))
-                            .clickable {
-                                paperStyle = when (paperStyle) {
-                                    "PLAIN" -> "RULED"
-                                    "RULED" -> "DOTTED"
-                                    else -> "PLAIN"
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TranslateBnEnButton(
+                            textProvider = {
+                                blocks.firstOrNull { it.id == focusedTextBlockId && it.type == BlockType.TEXT }?.content
+                                    ?: blocks.firstOrNull { it.type == BlockType.TEXT }?.content.orEmpty()
+                            },
+                            onTranslated = { translated, _, toLang ->
+                                val idx = blocks.indexOfFirst { it.id == focusedTextBlockId && it.type == BlockType.TEXT }
+                                    .takeIf { it >= 0 } ?: blocks.indexOfFirst { it.type == BlockType.TEXT }
+                                if (idx >= 0) {
+                                    blocks[idx] = blocks[idx].copy(content = translated)
+                                    onShowMessage("${s.translateReplacedMsg} ${if (toLang == "bn") s.langBanglaLabel else s.langEnglishLabel}")
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            },
+                            onError = onShowMessage
+                        )
+                        Text(
+                            text = paperStyle.lowercase().replaceFirstChar { it.uppercase() },
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, palette.hairline, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    paperStyle = when (paperStyle) {
+                                        "PLAIN" -> "RULED"
+                                        "RULED" -> "DOTTED"
+                                        else -> "PLAIN"
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                if (weatherStamp.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = weatherStamp,
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 11.sp,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.accentSoft.copy(alpha = 0.6f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -422,23 +462,26 @@ fun MemoryEditorScreen(
             itemsIndexed(blocks, key = { _, b -> b.id }) { idx, block ->
                 when (block.type) {
                     BlockType.TEXT -> {
-                        OutlinedTextField(
-                            value = block.content,
-                            onValueChange = { updated ->
-                                focusedTextBlockId = block.id
-                                blocks[idx] = block.copy(content = updated)
-                            },
-                            placeholder = { Text("Begin writing… (Bangla, English, or Banglish)", fontFamily = InterFontFamily, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
-                            textStyle = TextStyle(fontFamily = fontForText(block.content, InterFontFamily), fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface),
-                            minLines = 5,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent
-                            ),
-                            modifier = Modifier.fillMaxWidth().testTag("editor_story_input_$idx")
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = block.content,
+                                onValueChange = { updated ->
+                                    focusedTextBlockId = block.id
+                                    blocks[idx] = block.copy(content = updated)
+                                },
+                                placeholder = { Text("Begin writing… (Bangla, English, or Banglish)", fontFamily = InterFontFamily, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                                textStyle = TextStyle(fontFamily = fontForText(block.content, InterFontFamily), fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface),
+                                minLines = 5,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("editor_story_input_$idx")
+                            )
+                            LinkPreviewChips(text = block.content)
+                        }
                     }
                     BlockType.PHOTO -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

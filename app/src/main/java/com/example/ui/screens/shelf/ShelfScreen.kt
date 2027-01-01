@@ -86,6 +86,8 @@ import com.example.ui.components.FullScreenVideoDialog
 import com.example.ui.components.HardcoverNotebookCard
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.NewNotebookDialog
+import com.example.data.service.LiveWeather
+import com.example.ui.components.LiveWeatherPill
 import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.ambientPaperShimmer
 import com.example.ui.screens.journey.CreateEditJourneyDialog
@@ -120,7 +122,10 @@ fun ShelfScreen(
     onOpenCalendar: () -> Unit = {},
     fieldSessions: List<FieldSession> = emptyList(),
     onOpenFieldPlan: () -> Unit = {},
-    onCreateFromLfe201: (() -> Unit)? = null
+    onCreateFromLfe201: (() -> Unit)? = null,
+    liveWeather: LiveWeather? = null,
+    isRefreshingWeather: Boolean = false,
+    onRefreshWeather: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -150,7 +155,7 @@ fun ShelfScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = s.appTitle,
                     fontFamily = s.uiFont(LoraFontFamily),
@@ -158,17 +163,29 @@ fun ShelfScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    text = if (selectedSection == 0) {
-                        if (notebooks.isEmpty()) s.shelfTagline
-                        else "${notebooks.size} ${if (notebooks.size == 1) s.notebookCountSingular else s.notebookCountPlural}"
-                    } else {
-                        "${journeys.size} ${s.journalTreeTab}"
-                    },
-                    fontFamily = s.uiFont(InterFontFamily),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (selectedSection == 0) {
+                            if (notebooks.isEmpty()) s.shelfTagline
+                            else "${notebooks.size} ${if (notebooks.size == 1) s.notebookCountSingular else s.notebookCountPlural}"
+                        } else {
+                            "${journeys.size} ${s.journalTreeTab}"
+                        },
+                        fontFamily = s.uiFont(InterFontFamily),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    LiveWeatherPill(
+                        weather = liveWeather,
+                        isRefreshing = isRefreshingWeather,
+                        onRefresh = onRefreshWeather
+                    )
+                }
             }
             val haptics = LocalHapticFeedback.current
             Row(verticalAlignment = Alignment.CenterVertically) {
