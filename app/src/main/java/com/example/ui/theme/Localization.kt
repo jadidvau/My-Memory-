@@ -179,7 +179,32 @@ data class AppStrings(
     // Calendar View
     val calendarTitle: String,
     val noMemoriesOnDate: String,
-    val memoriesOnDateSuffix: String
+    val memoriesOnDateSuffix: String,
+    // LFE 201 Field Visit Companion
+    val fieldPlanTab: String,
+    val fieldEmptyDesc: String,
+    val fieldLoadTemplate: String,
+    val fieldResetSchedule: String,
+    val fieldResetTitle: String,
+    val fieldResetBody: String,
+    val fieldCompleted: String,
+    val fieldMarkComplete: String,
+    val fieldReminderLabel: String,
+    val fieldNotesLabel: String,
+    val fieldNotesHint: String,
+    val voiceToText: String,
+    val fieldQuickFieldsTitle: String,
+    val fieldAreaVillage: String,
+    val fieldPersonMet: String,
+    val fieldKeyObservation: String,
+    val fieldActionItem: String,
+    val fieldCamera: String,
+    val fieldCreateJourney: String,
+    val fieldOpenJourneyTree: String,
+    val fieldToday: String,
+    val exportDayReportPdf: String,
+    val exportFullLfePdf: String,
+    val createFromLfe201: String
 ) {
     fun uiFont(latinDefault: FontFamily = InterFontFamily): FontFamily {
         return if (isBangla) HindSiliguriFontFamily else latinDefault
@@ -347,7 +372,31 @@ val EnglishStrings = AppStrings(
     matchingStops = "Journey Stops",
     calendarTitle = "Memory Calendar",
     noMemoriesOnDate = "No saved memories on this day.",
-    memoriesOnDateSuffix = "memories"
+    memoriesOnDateSuffix = "memories",
+    fieldPlanTab = "LFE 201",
+    fieldEmptyDesc = "Load the complete 12-day AU LFE 201 · PBN schedule (2–13 Jan 2027) to track live sessions, field notes, voice-to-text, photos, GPS spots, BDT expenses, and daily PDF reports offline.",
+    fieldLoadTemplate = "Start LFE 201 Schedule",
+    fieldResetSchedule = "Reset",
+    fieldResetTitle = "Reset LFE 201 Schedule?",
+    fieldResetBody = "Restore all 12 days back to the original AU LFE 201 · PBN template. Captured notes and completion marks will be cleared.",
+    fieldCompleted = "Completed",
+    fieldMarkComplete = "Mark Complete",
+    fieldReminderLabel = "10m reminder",
+    fieldNotesLabel = "Field Notes / Observations",
+    fieldNotesHint = "Write or dictate Bangla / English observations…",
+    voiceToText = "Voice-to-text",
+    fieldQuickFieldsTitle = "Structured Field Details",
+    fieldAreaVillage = "Area / Village",
+    fieldPersonMet = "Person Met",
+    fieldKeyObservation = "Key Observation",
+    fieldActionItem = "Action Item",
+    fieldCamera = "Camera",
+    fieldCreateJourney = "Link to Journal Tree",
+    fieldOpenJourneyTree = "Open Journal Tree",
+    fieldToday = "Today",
+    exportDayReportPdf = "Day PDF",
+    exportFullLfePdf = "Export Full LFE PDF Book",
+    createFromLfe201 = "Create from LFE 201"
 )
 
 val BanglaStrings = AppStrings(
@@ -511,7 +560,31 @@ val BanglaStrings = AppStrings(
     matchingStops = "যাত্রার স্টপ",
     calendarTitle = "স্মৃতির ক্যালেন্ডার",
     noMemoriesOnDate = "এই দিনে কোনো সংরক্ষিত স্মৃতি নেই।",
-    memoriesOnDateSuffix = "টি স্মৃতি"
+    memoriesOnDateSuffix = "টি স্মৃতি",
+    fieldPlanTab = "LFE 201",
+    fieldEmptyDesc = "১২ দিনের সম্পূর্ণ AU LFE 201 · PBN সময়সূচি (২–১৩ জানুয়ারি ২০২৭) লোড করে লাইভ সেশন, ফিল্ড নোট, ভয়েস-টু-টেক্সট, ছবি, GPS অবস্থান, খরচ ও দৈনিক PDF রিপোর্ট অফলাইনে সংরক্ষণ করুন।",
+    fieldLoadTemplate = "LFE 201 সময়সূচি শুরু করুন",
+    fieldResetSchedule = "রিসেট",
+    fieldResetTitle = "সময়সূচি রিসেট করবেন?",
+    fieldResetBody = "১২ দিনের মূল AU LFE 201 · PBN সময়সূচি আবার লোড হবে। আগের নোট ও টিক চিহ্ন মুছে যাবে।",
+    fieldCompleted = "সম্পন্ন",
+    fieldMarkComplete = "সম্পন্ন করুন",
+    fieldReminderLabel = "১০ মি. আগে রিমাইন্ডার",
+    fieldNotesLabel = "ফিল্ড নোট / পর্যবেক্ষণ",
+    fieldNotesHint = "বাংলা বা ইংরেজিতে লিখুন অথবা ভয়েসে বলুন…",
+    voiceToText = "ভয়েস-টু-টেক্সট",
+    fieldQuickFieldsTitle = "ফিল্ড ভিজিটের মূল তথ্য",
+    fieldAreaVillage = "এলাকা / গ্রাম",
+    fieldPersonMet = "সাক্ষাৎকৃত ব্যক্তি",
+    fieldKeyObservation = "মূল পর্যবেক্ষণ",
+    fieldActionItem = "পরবর্তী করণীয়",
+    fieldCamera = "ক্যামেরা",
+    fieldCreateJourney = "জার্নাল ট্রিতে যুক্ত করুন",
+    fieldOpenJourneyTree = "জার্নাল ট্রি খুলুন",
+    fieldToday = "আজ",
+    exportDayReportPdf = "দিনের PDF",
+    exportFullLfePdf = "সম্পূর্ণ LFE PDF বই",
+    createFromLfe201 = "LFE 201 থেকে তৈরি করুন"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings {

@@ -287,3 +287,50 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     val lastUpdateCheckMs: Long = 0L
 )
+
+data class FieldSession(
+    val id: String,
+    val programCode: String = "AU LFE 201 · PBN",
+    val dayNumber: Int,
+    val dateIso: String,
+    val dayLabel: String,
+    val sortOrder: Int,
+    val startTimeLabel: String,
+    val endTimeLabel: String,
+    val startMinuteOfDay: Int,
+    val endMinuteOfDay: Int,
+    val title: String,
+    val isCompleted: Boolean = false,
+    val completedAt: Long? = null,
+    val notes: String = "",
+    val areaVillage: String = "",
+    val personMet: String = "",
+    val keyObservation: String = "",
+    val actionItem: String = "",
+    val photoPaths: List<String> = emptyList(),
+    val videoPaths: List<String> = emptyList(),
+    val locationName: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val people: List<String> = emptyList(),
+    val expenseBdt: Double = 0.0,
+    val expenseNote: String = "",
+    val reminderEnabled: Boolean = false,
+    val linkedJourneyId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val hasLocation: Boolean get() = latitude != null && longitude != null
+    val hasStructuredData: Boolean
+        get() = areaVillage.isNotBlank() || personMet.isNotBlank() ||
+            keyObservation.isNotBlank() || actionItem.isNotBlank()
+    val hasContent: Boolean
+        get() = notes.isNotBlank() || hasStructuredData || photoPaths.isNotEmpty() ||
+            videoPaths.isNotEmpty() || hasLocation || expenseBdt > 0.0 || people.isNotEmpty()
+    val isFieldFocused: Boolean
+        get() = title.contains("field", ignoreCase = true) ||
+            title.contains("market", ignoreCase = true) ||
+            title.contains("presentation", ignoreCase = true) ||
+            title.contains("tour", ignoreCase = true)
+    val timeRangeLabel: String get() = "$startTimeLabel – $endTimeLabel"
+}
+

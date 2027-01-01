@@ -175,3 +175,40 @@ data class TripExpenseEntity(
     val note: String,
     val spentAt: Long
 )
+
+@Entity(
+    tableName = "field_sessions",
+    indices = [Index("dayNumber"), Index("dateIso"), Index("sortOrder")]
+)
+data class FieldSessionEntity(
+    @PrimaryKey val id: String,
+    val programCode: String,
+    val dayNumber: Int,
+    val dateIso: String,
+    val dayLabel: String,
+    val sortOrder: Int,
+    val startTimeLabel: String,
+    val endTimeLabel: String,
+    val startMinuteOfDay: Int,
+    val endMinuteOfDay: Int,
+    val title: String,
+    val isCompleted: Boolean,
+    val completedAt: Long?,
+    val notes: String,
+    val areaVillage: String,
+    val personMet: String,
+    val keyObservation: String,
+    val actionItem: String,
+    val photoPathsJson: String,
+    val videoPathsJson: String,
+    val locationName: String?,
+    val latitude: Double?,
+    val longitude: Double?,
+    val peopleCsv: String,
+    val expenseBdt: Double,
+    val expenseNote: String,
+    val reminderEnabled: Boolean,
+    val linkedJourneyId: String?,
+    val updatedAt: Long
+)
+

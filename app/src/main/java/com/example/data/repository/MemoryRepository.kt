@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
+import com.example.data.local.FieldSessionEntity
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyNodeEntity
 import com.example.data.local.LearnedWordEntity
@@ -14,6 +15,7 @@ import com.example.data.local.PerfectMemoryDatabase
 import com.example.data.local.TripExpenseEntity
 import com.example.data.model.BlockType
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.FieldSession
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
 import com.example.data.model.JourneyNodeRole
@@ -25,6 +27,7 @@ import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
+import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.LocalOnlyStorageSyncService
 import com.example.data.service.LocationHelper
 import com.example.data.service.MediaImportHelper
@@ -53,6 +56,7 @@ class MemoryRepository(
     private val journeyDao = db.journeyDao()
     private val journeyNodeDao = db.journeyNodeDao()
     private val tripExpenseDao = db.tripExpenseDao()
+    private val fieldSessionDao = db.fieldSessionDao()
 
     val entriesFlow: Flow<List<MemoryEntry>> = combine(
         memoryDao.observeAll(),
@@ -113,6 +117,9 @@ class MemoryRepository(
             entity.toDomain(sortedNodes, sortedExpenses)
         }
     }
+
+    val fieldSessionsFlow: Flow<List<FieldSession>> = fieldSessionDao.observeAll()
+        .map { list -> list.map { it.toDomain() } }
 
     suspend fun saveNotebook(
         title: String,
@@ -439,6 +446,106 @@ class MemoryRepository(
         tripExpenseDao.deleteById(expenseId)
     }
 
+    // LFE 201 Field Visit Companion
+    suspend fun loadLfeTemplateIfEmpty(): Int = withContext(Dispatchers.IO) {
+        if (fieldSessionDao.count() > 0) return@withContext 0
+        val defaults = LfeScheduleTemplate.buildDefaultSessions()
+        fieldSessionDao.upsertAll(defaults.map { it.toEntity() })
+        defaults.size
+    }
+
+    suspend fun resetLfeSchedule(): Int = withContext(Dispatchers.IO) {
+        val existingLink = fieldSessionDao.getAll().firstOrNull { !it.linkedJourneyId.isNullOrBlank() }?.linkedJourneyId
+        fieldSessionDao.deleteAll()
+        val defaults = LfeScheduleTemplate.buildDefaultSessions(linkedJourneyId = existingLink)
+        fieldSessionDao.upsertAll(defaults.map { it.toEntity() })
+        defaults.size
+    }
+
+    suspend fun saveFieldSession(session: FieldSession): FieldSession = withContext(Dispatchers.IO) {
+        val updated = session.copy(
+            notes = session.notes.trim(),
+            areaVillage = session.areaVillage.trim(),
+            personMet = session.personMet.trim(),
+            keyObservation = session.keyObservation.trim(),
+            actionItem = session.actionItem.trim(),
+            locationName = session.locationName?.trim()?.takeIf { it.isNotBlank() },
+            expenseBdt = session.expenseBdt.coerceAtLeast(0.0),
+            expenseNote = session.expenseNote.trim(),
+            updatedAt = System.currentTimeMillis()
+        )
+        fieldSessionDao.upsert(updated.toEntity())
+        updated
+    }
+
+    suspend fun toggleFieldSessionCompleted(sessionId: String, completed: Boolean) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        fieldSessionDao.setCompleted(sessionId, completed, if (completed) now else null, now)
+    }
+
+    suspend fun setFieldSessionReminder(sessionId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        fieldSessionDao.setReminderEnabled(sessionId, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun createJourneyFromLfeSchedule(): Journey = withContext(Dispatchers.IO) {
+        // Ensure the 12-day template is loaded first
+        if (fieldSessionDao.count() == 0) {
+            fieldSessionDao.upsertAll(LfeScheduleTemplate.buildDefaultSessions().map { it.toEntity() })
+        }
+        val existingLink = fieldSessionDao.getAll().firstOrNull { !it.linkedJourneyId.isNullOrBlank() }?.linkedJourneyId
+        if (existingLink != null) {
+            journeyDao.getById(existingLink)?.let { existing ->
+                val nodes = journeyNodeDao.getForJourney(existing.id).map { it.toDomain() }
+                val exps = tripExpenseDao.getForJourney(existing.id).map { it.toDomain() }
+                return@withContext existing.toDomain(nodes, exps)
+            }
+        }
+        val now = System.currentTimeMillis()
+        val id = "jrn_lfe201_${UUID.randomUUID().toString().take(4)}"
+        val startMs = LfeScheduleTemplate.sessionTimeMillis(LfeScheduleTemplate.FIRST_DATE_ISO, 540)
+        val endMs = LfeScheduleTemplate.sessionTimeMillis(LfeScheduleTemplate.LAST_DATE_ISO, 960)
+        val entity = JourneyEntity(
+            id = id,
+            title = "AU LFE 201 · PBN Field Visit",
+            subtitle = "12-day field itinerary (2–13 Jan 2027)",
+            startLabel = "Dhaka",
+            destinationLabel = "PBN Field Site → Dhaka",
+            coverHex = "#2E4036",
+            startedAt = startMs,
+            endedAt = endMs,
+            createdAt = now,
+            updatedAt = now
+        )
+        journeyDao.upsert(entity)
+        val starterNodes = LfeScheduleTemplate.buildStarterJourneyNodes(id)
+        journeyNodeDao.upsertAll(
+            starterNodes.map { node ->
+                JourneyNodeEntity(
+                    id = node.id,
+                    journeyId = node.journeyId,
+                    role = node.role.name,
+                    title = node.title,
+                    placeName = node.placeName,
+                    latitude = node.latitude,
+                    longitude = node.longitude,
+                    arrivedAt = node.arrivedAt,
+                    departedAt = node.departedAt,
+                    notes = node.notes,
+                    moodId = node.moodId,
+                    photoPathsJson = encodeStringList(node.photoPaths),
+                    videoPathsJson = encodeStringList(node.videoPaths),
+                    audioPath = node.audioPath,
+                    audioDurationMs = node.audioDurationMs,
+                    audioWaveformData = node.audioWaveformData,
+                    sortOrder = node.sortOrder,
+                    peopleCsv = encodeCsv(node.people)
+                )
+            }
+        )
+        fieldSessionDao.linkAllToJourney(id, now)
+        entity.toDomain(starterNodes, emptyList())
+    }
+
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> = withContext(Dispatchers.IO) {
         if (isVideo) {
             MediaImportHelper.importVideo(context, uri).map { it.filePath }
@@ -590,6 +697,74 @@ class MemoryRepository(
             payerName = payerName,
             note = note,
             spentAt = spentAt
+        )
+    }
+
+    private fun FieldSessionEntity.toDomain(): FieldSession {
+        return FieldSession(
+            id = id,
+            programCode = programCode,
+            dayNumber = dayNumber,
+            dateIso = dateIso,
+            dayLabel = dayLabel,
+            sortOrder = sortOrder,
+            startTimeLabel = startTimeLabel,
+            endTimeLabel = endTimeLabel,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            title = title,
+            isCompleted = isCompleted,
+            completedAt = completedAt,
+            notes = notes,
+            areaVillage = areaVillage,
+            personMet = personMet,
+            keyObservation = keyObservation,
+            actionItem = actionItem,
+            photoPaths = decodeStringList(photoPathsJson),
+            videoPaths = decodeStringList(videoPathsJson),
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            people = decodeCsv(peopleCsv),
+            expenseBdt = expenseBdt,
+            expenseNote = expenseNote,
+            reminderEnabled = reminderEnabled,
+            linkedJourneyId = linkedJourneyId,
+            updatedAt = updatedAt
+        )
+    }
+
+    private fun FieldSession.toEntity(): FieldSessionEntity {
+        return FieldSessionEntity(
+            id = id,
+            programCode = programCode,
+            dayNumber = dayNumber,
+            dateIso = dateIso,
+            dayLabel = dayLabel,
+            sortOrder = sortOrder,
+            startTimeLabel = startTimeLabel,
+            endTimeLabel = endTimeLabel,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            title = title,
+            isCompleted = isCompleted,
+            completedAt = completedAt,
+            notes = notes,
+            areaVillage = areaVillage,
+            personMet = personMet,
+            keyObservation = keyObservation,
+            actionItem = actionItem,
+            photoPathsJson = encodeStringList(photoPaths),
+            videoPathsJson = encodeStringList(videoPaths),
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            peopleCsv = encodeCsv(people),
+            expenseBdt = expenseBdt,
+            expenseNote = expenseNote,
+            reminderEnabled = reminderEnabled,
+            linkedJourneyId = linkedJourneyId,
+            updatedAt = updatedAt
         )
     }
 

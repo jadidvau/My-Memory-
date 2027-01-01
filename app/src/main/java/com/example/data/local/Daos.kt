@@ -214,3 +214,37 @@ interface TripExpenseDao {
     @Query("DELETE FROM trip_expenses WHERE id = :id")
     suspend fun deleteById(id: String)
 }
+
+@Dao
+interface FieldSessionDao {
+    @Query("SELECT * FROM field_sessions ORDER BY dayNumber ASC, sortOrder ASC")
+    fun observeAll(): Flow<List<FieldSessionEntity>>
+
+    @Query("SELECT * FROM field_sessions ORDER BY dayNumber ASC, sortOrder ASC")
+    suspend fun getAll(): List<FieldSessionEntity>
+
+    @Query("SELECT * FROM field_sessions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): FieldSessionEntity?
+
+    @Query("SELECT COUNT(*) FROM field_sessions")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(session: FieldSessionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(sessions: List<FieldSessionEntity>)
+
+    @Query("UPDATE field_sessions SET isCompleted = :completed, completedAt = :completedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setCompleted(id: String, completed: Boolean, completedAt: Long?, updatedAt: Long)
+
+    @Query("UPDATE field_sessions SET reminderEnabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setReminderEnabled(id: String, enabled: Boolean, updatedAt: Long)
+
+    @Query("UPDATE field_sessions SET linkedJourneyId = :journeyId, updatedAt = :updatedAt")
+    suspend fun linkAllToJourney(journeyId: String, updatedAt: Long)
+
+    @Query("DELETE FROM field_sessions")
+    suspend fun deleteAll()
+}
+

@@ -18,6 +18,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.model.BlockType
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.FieldSession
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNodeRole
 import com.example.data.model.MemoryEntry
@@ -516,6 +517,237 @@ object PdfBookExporter {
             Result.failure(e)
         } finally {
             doc.close()
+        }
+    }
+
+    suspend fun exportFieldDayReportPdf(
+        context: Context,
+        dayNumber: Int,
+        dayLabel: String,
+        sessions: List<FieldSession>,
+        isBangla: Boolean = false
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        try {
+            val fonts = Fonts(context)
+            val writer = PdfWriter(doc, fonts)
+            val sorted = sessions.sortedBy { it.sortOrder }
+            val completed = sorted.count { it.isCompleted }
+            val dayTotalBdt = sorted.sumOf { it.expenseBdt }
+            val photoCount = sorted.sumOf { it.photoPaths.size }
+
+            drawCoverPage(
+                writer = writer,
+                fonts = fonts,
+                kicker = if (isBangla) "পারফেক্ট মেমরি • দৈনিক ফিল্ড রিপোর্ট" else "PERFECT MEMORY  •  DAILY FIELD REPORT",
+                title = "${LfeScheduleTemplate.PROGRAM_CODE}\nDay $dayNumber",
+                subtitle = dayLabel,
+                accentHex = "#2E4036",
+                metaLines = buildList {
+                    add(if (isBangla) "সম্পন্ন সেশন: $completed / ${sorted.size}" else "Sessions completed: $completed / ${sorted.size}")
+                    if (photoCount > 0) add(if (isBangla) "সংযুক্ত ছবি: ${photoCount}টি" else "Photos attached: $photoCount")
+                    if (dayTotalBdt > 0.0) add(if (isBangla) "দিনের খরচ: ৳ ${formatBdt(dayTotalBdt)}" else "Daily expense: ৳ ${formatBdt(dayTotalBdt)}")
+                }
+            )
+
+            writer.startPage()
+            renderFieldDaySection(writer, fonts, dayNumber, dayLabel, sorted, isBangla, includeDayHeader = false)
+
+            if (dayTotalBdt > 0.0) {
+                writer.drawRule(COLOR_HAIRLINE, topGap = 12f, bottomGap = 12f)
+                writer.drawText(
+                    text = if (isBangla) "দিনের মোট খরচ: ৳ ${formatBdt(dayTotalBdt)}" else "Daily Expense Total: ৳ ${formatBdt(dayTotalBdt)}",
+                    size = 13f,
+                    color = COLOR_INK,
+                    preferred = fonts.lora,
+                    bold = true,
+                    bottomGap = 6f
+                )
+                sorted.filter { it.expenseBdt > 0.0 }.forEach { s ->
+                    val label = "${s.title}${if (s.expenseNote.isNotBlank()) " — ${s.expenseNote}" else ""}"
+                    writer.drawText("$label  (৳ ${formatBdt(s.expenseBdt)})", size = 10f, color = COLOR_MUTED, bottomGap = 4f)
+                }
+            }
+
+            writer.finishPage()
+            Result.success(writePdfFile(context, doc, "LFE201_Day${dayNumber}_Report"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            doc.close()
+        }
+    }
+
+    suspend fun exportFullLfeBookPdf(
+        context: Context,
+        allSessions: List<FieldSession>,
+        isBangla: Boolean = false
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val doc = PdfDocument()
+        try {
+            val fonts = Fonts(context)
+            val writer = PdfWriter(doc, fonts)
+            val sorted = allSessions.sortedWith(compareBy({ it.dayNumber }, { it.sortOrder }))
+            val grouped = sorted.groupBy { it.dayNumber }
+            val completed = sorted.count { it.isCompleted }
+            val totalBdt = sorted.sumOf { it.expenseBdt }
+            val totalPhotos = sorted.sumOf { it.photoPaths.size }
+
+            drawCoverPage(
+                writer = writer,
+                fonts = fonts,
+                kicker = if (isBangla) "পারফেক্ট মেমরি • ফিল্ড ভিজিট বই" else "PERFECT MEMORY  •  FIELD MEMORY BOOK",
+                title = LfeScheduleTemplate.PROGRAM_CODE,
+                subtitle = if (isBangla) "১২ দিনের সম্পূর্ণ সফরনামা • ${LfeScheduleTemplate.PROGRAM_DATE_SPAN}" else "12-Day Field Visit Companion • ${LfeScheduleTemplate.PROGRAM_DATE_SPAN}",
+                accentHex = "#2E4036",
+                metaLines = buildList {
+                    add(if (isBangla) "মোট দিন: ${grouped.size} দিন" else "${grouped.size} Days  •  ${sorted.size} Sessions")
+                    add(if (isBangla) "সম্পন্ন: $completed / ${sorted.size}" else "Completed: $completed / ${sorted.size}")
+                    if (totalPhotos > 0) add(if (isBangla) "সংযুক্ত ছবি: ${totalPhotos}টি" else "Photos captured: $totalPhotos")
+                    if (totalBdt > 0.0) add(if (isBangla) "মোট খরচ: ৳ ${formatBdt(totalBdt)}" else "Total expenses: ৳ ${formatBdt(totalBdt)}")
+                }
+            )
+
+            grouped.entries.sortedBy { it.key }.forEach { (dayNum, daySessions) ->
+                writer.startPage()
+                val dayLabel = daySessions.firstOrNull()?.dayLabel.orEmpty()
+                renderFieldDaySection(writer, fonts, dayNum, dayLabel, daySessions, isBangla, includeDayHeader = true)
+            }
+
+            if (totalBdt > 0.0) {
+                writer.startPage()
+                writer.drawText(
+                    text = if (isBangla) "সম্পূর্ণ সফরের খরচের হিসাব" else "LFE 201 EXPENSE SUMMARY",
+                    size = 10f,
+                    color = COLOR_ACCENT,
+                    preferred = fonts.inter,
+                    bold = true,
+                    bottomGap = 6f
+                )
+                writer.drawText(
+                    text = if (isBangla) "মোট খরচ: ৳ ${formatBdt(totalBdt)}" else "Total: ৳ ${formatBdt(totalBdt)}",
+                    size = 22f,
+                    color = COLOR_INK,
+                    preferred = fonts.lora,
+                    bold = true,
+                    bottomGap = 14f
+                )
+                sorted.filter { it.expenseBdt > 0.0 }.forEach { s ->
+                    writer.ensureSpace(24f)
+                    val noteSuffix = if (s.expenseNote.isNotBlank()) " — ${s.expenseNote}" else ""
+                    val amtTxt = "৳ ${formatBdt(s.expenseBdt)}"
+                    val amtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = 10.5f
+                        color = COLOR_ACCENT
+                        typeface = Typeface.create(fonts.inter, Typeface.BOLD)
+                    }
+                    writer.canvas.drawText(amtTxt, PAGE_W - MARGIN - amtPaint.measureText(amtTxt), writer.y + 11f, amtPaint)
+                    writer.drawText(
+                        text = "Day ${s.dayNumber} • ${s.title}$noteSuffix",
+                        size = 10f,
+                        color = COLOR_INK,
+                        maxWidth = CONTENT_W - 96f,
+                        bottomGap = 6f
+                    )
+                }
+            }
+
+            writer.finishPage()
+            Result.success(writePdfFile(context, doc, "AU_LFE_201_Memory_Book"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            doc.close()
+        }
+    }
+
+    private fun renderFieldDaySection(
+        writer: PdfWriter,
+        fonts: Fonts,
+        dayNumber: Int,
+        dayLabel: String,
+        sessions: List<FieldSession>,
+        isBangla: Boolean,
+        includeDayHeader: Boolean
+    ) {
+        if (includeDayHeader) {
+            writer.drawText(
+                text = if (isBangla) "দিন $dayNumber  •  $dayLabel" else "DAY $dayNumber  •  $dayLabel",
+                size = 10f,
+                color = COLOR_ACCENT,
+                preferred = fonts.inter,
+                bold = true,
+                bottomGap = 4f
+            )
+            val done = sessions.count { it.isCompleted }
+            val daySpend = sessions.sumOf { it.expenseBdt }
+            val summary = buildString {
+                append(if (isBangla) "$done / ${sessions.size} সম্পন্ন" else "$done / ${sessions.size} completed")
+                if (daySpend > 0.0) append("  •  ৳ ${formatBdt(daySpend)}")
+            }
+            writer.drawText(summary, size = 18f, color = COLOR_INK, preferred = fonts.lora, bold = true, bottomGap = 8f)
+            writer.drawRule(COLOR_HAIRLINE, stroke = 1f, topGap = 2f, bottomGap = 12f)
+        }
+
+        sessions.forEachIndexed { idx, s ->
+            if (idx > 0) {
+                writer.drawRule(COLOR_HAIRLINE, stroke = 0.6f, topGap = 6f, bottomGap = 8f)
+            }
+            writer.ensureSpace(48f)
+            val statusMark = if (s.isCompleted) "✓ " else "○ "
+            val header = "$statusMark${s.timeRangeLabel}"
+            writer.drawText(
+                text = header,
+                size = 9f,
+                color = if (s.isCompleted) COLOR_POSITIVE else COLOR_ACCENT,
+                preferred = fonts.inter,
+                bold = true,
+                bottomGap = 2f
+            )
+            writer.drawText(
+                text = s.title,
+                size = 14.5f,
+                color = COLOR_INK,
+                preferred = fonts.lora,
+                bold = true,
+                bottomGap = 4f
+            )
+            if (!s.locationName.isNullOrBlank() || s.hasLocation) {
+                val loc = buildString {
+                    if (!s.locationName.isNullOrBlank()) append(s.locationName)
+                    if (s.latitude != null && s.longitude != null) {
+                        if (isNotEmpty()) append(" ")
+                        append(String.format(Locale.US, "(%.4f, %.4f)", s.latitude, s.longitude))
+                    }
+                }
+                writer.drawText("📍 $loc", size = 9.5f, color = COLOR_MUTED, bottomGap = 3f)
+            }
+            if (s.people.isNotEmpty()) {
+                val pPrefix = if (isBangla) "সাথে: " else "With: "
+                writer.drawText(pPrefix + s.people.joinToString(", "), size = 9.5f, color = COLOR_MUTED, bottomGap = 3f)
+            }
+            if (s.areaVillage.isNotBlank()) {
+                writer.drawText("${if (isBangla) "এলাকা/গ্রাম" else "Area/Village"}: ${s.areaVillage}", size = 9.8f, color = COLOR_INK, bottomGap = 2f)
+            }
+            if (s.personMet.isNotBlank()) {
+                writer.drawText("${if (isBangla) "সাক্ষাৎকৃত ব্যক্তি" else "Person Met"}: ${s.personMet}", size = 9.8f, color = COLOR_INK, bottomGap = 2f)
+            }
+            if (s.keyObservation.isNotBlank()) {
+                writer.drawText("${if (isBangla) "মূল পর্যবেক্ষণ" else "Key Observation"}: ${s.keyObservation}", size = 9.8f, color = COLOR_INK, bottomGap = 2f)
+            }
+            if (s.actionItem.isNotBlank()) {
+                writer.drawText("${if (isBangla) "করণীয়" else "Action Item"}: ${s.actionItem}", size = 9.8f, color = COLOR_INK, bottomGap = 3f)
+            }
+            if (s.notes.isNotBlank()) {
+                writer.drawText(s.notes, size = 10.5f, color = COLOR_INK, lineSpacingMult = 1.4f, bottomGap = 6f)
+            }
+            if (s.expenseBdt > 0.0) {
+                val notePart = if (s.expenseNote.isNotBlank()) " — ${s.expenseNote}" else ""
+                writer.drawText("৳ ${formatBdt(s.expenseBdt)}$notePart", size = 9.5f, color = COLOR_ACCENT, bold = true, bottomGap = 5f)
+            }
+            s.photoPaths.forEach { path ->
+                writer.drawScaledPhoto(path, maxHeight = 190f)
+            }
         }
     }
 

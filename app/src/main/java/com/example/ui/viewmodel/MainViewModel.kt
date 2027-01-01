@@ -10,6 +10,7 @@ import com.example.PerfectMemoryApp
 import com.example.data.local.LearnedWordEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppSettings
+import com.example.data.model.FieldSession
 import com.example.data.model.GitHubReleaseInfo
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
@@ -20,6 +21,7 @@ import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
+import com.example.data.service.FieldReminderScheduler
 import com.example.data.service.PdfBookExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,6 +57,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val journeys: StateFlow<List<Journey>> = repo.journeysFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val fieldSessions: StateFlow<List<FieldSession>> = repo.fieldSessionsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val learnedWords: StateFlow<List<LearnedWordEntity>> = repo.learnedWordsFlow
@@ -95,7 +100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .distinct()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allPeople: StateFlow<List<String>> = combine(allEntries, photos, videos, journeys) { entries, ph, vd, jrns ->
+    val allPeople: StateFlow<List<String>> = combine(allEntries, photos, videos, journeys, fieldSessions) { entries, ph, vd, jrns, fss ->
         buildList {
             entries.forEach { addAll(it.people) }
             ph.forEach { addAll(it.people) }
@@ -103,6 +108,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             jrns.forEach { j ->
                 j.nodes.forEach { addAll(it.people) }
                 j.expenses.forEach { if (it.payerName.isNotBlank()) add(it.payerName.trim()) }
+            }
+            fss.forEach { s ->
+                addAll(s.people)
+                if (s.personMet.isNotBlank()) add(s.personMet.trim())
             }
         }
             .map { it.trim() }
@@ -363,6 +372,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _toastMessage.value = if (isBangla) "PDF বই তৈরি হচ্ছে…" else "Preparing PDF book…"
             PdfBookExporter.exportJourneyPdf(getApplication(), journey, isBangla)
+                .onSuccess { file ->
+                    PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                        .onFailure { _toastMessage.value = errorMsg }
+                }
+                .onFailure { _toastMessage.value = errorMsg }
+        }
+    }
+
+    // LFE 201 Field Visit Companion actions
+    fun loadLfeTemplate() {
+        viewModelScope.launch {
+            val count = repo.loadLfeTemplateIfEmpty()
+            if (count > 0) {
+                _toastMessage.value = "Loaded 12-day AU LFE 201 schedule ($count sessions)"
+            }
+        }
+    }
+
+    fun resetLfeSchedule() {
+        viewModelScope.launch {
+            val current = fieldSessions.value
+            current.filter { it.reminderEnabled }.forEach {
+                FieldReminderScheduler.cancelReminder(getApplication(), it.id)
+            }
+            val count = repo.resetLfeSchedule()
+            _toastMessage.value = "Reset LFE 201 schedule ($count sessions)"
+        }
+    }
+
+    fun saveFieldSession(session: FieldSession) {
+        viewModelScope.launch {
+            repo.saveFieldSession(session)
+            if (session.reminderEnabled) {
+                FieldReminderScheduler.scheduleReminder(getApplication(), session)
+            } else {
+                FieldReminderScheduler.cancelReminder(getApplication(), session.id)
+            }
+            _toastMessage.value = "Session saved"
+        }
+    }
+
+    fun toggleFieldSessionCompleted(sessionId: String, completed: Boolean) {
+        viewModelScope.launch {
+            repo.toggleFieldSessionCompleted(sessionId, completed)
+        }
+    }
+
+    fun toggleFieldSessionReminder(session: FieldSession, enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled) {
+                val scheduled = FieldReminderScheduler.scheduleReminder(getApplication(), session)
+                repo.setFieldSessionReminder(session.id, true)
+                _toastMessage.value = if (scheduled) {
+                    "Reminder set 10 min before ${session.startTimeLabel}"
+                } else {
+                    "Reminder saved (session start time has passed)"
+                }
+            } else {
+                FieldReminderScheduler.cancelReminder(getApplication(), session.id)
+                repo.setFieldSessionReminder(session.id, false)
+                _toastMessage.value = "Reminder turned off"
+            }
+        }
+    }
+
+    fun createOrOpenJourneyFromLfe(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val journey = repo.createJourneyFromLfeSchedule()
+            refreshStorageStats()
+            onReady(journey.id)
+        }
+    }
+
+    fun exportFieldDayPdf(
+        dayNumber: Int,
+        dayLabel: String,
+        daySessions: List<FieldSession>,
+        isBangla: Boolean,
+        shareTitle: String,
+        errorMsg: String
+    ) {
+        viewModelScope.launch {
+            _toastMessage.value = if (isBangla) "দিনের PDF রিপোর্ট তৈরি হচ্ছে…" else "Preparing Day $dayNumber PDF report…"
+            PdfBookExporter.exportFieldDayReportPdf(getApplication(), dayNumber, dayLabel, daySessions, isBangla)
+                .onSuccess { file ->
+                    PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
+                        .onFailure { _toastMessage.value = errorMsg }
+                }
+                .onFailure { _toastMessage.value = errorMsg }
+        }
+    }
+
+    fun exportFullLfePdf(isBangla: Boolean, shareTitle: String, errorMsg: String) {
+        val list = fieldSessions.value
+        if (list.isEmpty()) return
+        viewModelScope.launch {
+            _toastMessage.value = if (isBangla) "সম্পূর্ণ LFE PDF বই তৈরি হচ্ছে…" else "Preparing full LFE 201 PDF book…"
+            PdfBookExporter.exportFullLfeBookPdf(getApplication(), list, isBangla)
                 .onSuccess { file ->
                     PdfBookExporter.sharePdfFile(getApplication(), file, shareTitle)
                         .onFailure { _toastMessage.value = errorMsg }

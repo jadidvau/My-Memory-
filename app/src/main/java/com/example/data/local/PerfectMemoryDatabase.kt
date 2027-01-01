@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LearnedWordEntity::class,
         JourneyEntity::class,
         JourneyNodeEntity::class,
-        TripExpenseEntity::class
+        TripExpenseEntity::class,
+        FieldSessionEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class PerfectMemoryDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
     abstract fun journeyDao(): JourneyDao
     abstract fun journeyNodeDao(): JourneyNodeDao
     abstract fun tripExpenseDao(): TripExpenseDao
+    abstract fun fieldSessionDao(): FieldSessionDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -110,6 +112,50 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `field_sessions` (
+                        `id` TEXT NOT NULL,
+                        `programCode` TEXT NOT NULL,
+                        `dayNumber` INTEGER NOT NULL,
+                        `dateIso` TEXT NOT NULL,
+                        `dayLabel` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `startTimeLabel` TEXT NOT NULL,
+                        `endTimeLabel` TEXT NOT NULL,
+                        `startMinuteOfDay` INTEGER NOT NULL,
+                        `endMinuteOfDay` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `isCompleted` INTEGER NOT NULL,
+                        `completedAt` INTEGER,
+                        `notes` TEXT NOT NULL,
+                        `areaVillage` TEXT NOT NULL,
+                        `personMet` TEXT NOT NULL,
+                        `keyObservation` TEXT NOT NULL,
+                        `actionItem` TEXT NOT NULL,
+                        `photoPathsJson` TEXT NOT NULL,
+                        `videoPathsJson` TEXT NOT NULL,
+                        `locationName` TEXT,
+                        `latitude` REAL,
+                        `longitude` REAL,
+                        `peopleCsv` TEXT NOT NULL,
+                        `expenseBdt` REAL NOT NULL,
+                        `expenseNote` TEXT NOT NULL,
+                        `reminderEnabled` INTEGER NOT NULL,
+                        `linkedJourneyId` TEXT,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_field_sessions_dayNumber` ON `field_sessions` (`dayNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_field_sessions_dateIso` ON `field_sessions` (`dateIso`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_field_sessions_sortOrder` ON `field_sessions` (`sortOrder`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PerfectMemoryDatabase? = null
 
@@ -120,7 +166,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
                     PerfectMemoryDatabase::class.java,
                     "perfect_memory.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

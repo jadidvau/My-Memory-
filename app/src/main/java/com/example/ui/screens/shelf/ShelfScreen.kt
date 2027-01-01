@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayCircleOutline
@@ -59,12 +60,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.FieldSession
 import com.example.data.model.Journey
 import com.example.data.model.JourneyNode
 import com.example.data.model.MediaItem
 import com.example.data.model.MediaItemType
 import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
+import com.example.data.service.FieldPhase
+import com.example.data.service.LfeScheduleTemplate
 import com.example.ui.components.DateFormatters
 import com.example.ui.components.FullScreenPhotoViewer
 import com.example.ui.components.FullScreenVideoDialog
@@ -101,7 +105,10 @@ fun ShelfScreen(
     allPeople: List<String> = emptyList(),
     filteredMedia: List<MediaItem> = emptyList(),
     filteredJourneyNodes: List<Pair<Journey, JourneyNode>> = emptyList(),
-    onOpenCalendar: () -> Unit = {}
+    onOpenCalendar: () -> Unit = {},
+    fieldSessions: List<FieldSession> = emptyList(),
+    onOpenFieldPlan: () -> Unit = {},
+    onCreateFromLfe201: (() -> Unit)? = null
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -187,7 +194,11 @@ fun ShelfScreen(
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf(s.notebooksTab to "shelf_tab_notebooks", s.journalTreeTab to "shelf_tab_journal_tree").forEachIndexed { idx, (label, tag) ->
+            listOf(
+                s.notebooksTab to "shelf_tab_notebooks",
+                s.journalTreeTab to "shelf_tab_journal_tree",
+                s.fieldPlanTab to "shelf_tab_lfe_201"
+            ).forEachIndexed { idx, (label, tag) ->
                 val active = selectedSection == idx
                 Box(
                     modifier = Modifier
@@ -200,17 +211,20 @@ fun ShelfScreen(
                             color = if (active) palette.hairline else androidx.compose.ui.graphics.Color.Transparent,
                             shape = RoundedCornerShape(9.dp)
                         )
-                        .clickable { selectedSection = idx }
+                        .clickable {
+                            if (idx == 2) onOpenFieldPlan() else selectedSection = idx
+                        }
                         .testTag(tag),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         fontFamily = s.uiFont(InterFontFamily),
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (active) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -224,6 +238,71 @@ fun ShelfScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Live LFE 201 Companion Banner
+                item {
+                    val live = remember(fieldSessions) { LfeScheduleTemplate.computeLiveStatus(fieldSessions) }
+                    val subtitle = when {
+                        fieldSessions.isEmpty() -> "${LfeScheduleTemplate.PROGRAM_DATE_SPAN} • 12-day schedule"
+                        live.phase == FieldPhase.ACTIVE && live.activeSession != null ->
+                            "Day ${live.currentDayNumber} • ${live.activeSession.title}"
+                        live.phase == FieldPhase.UPCOMING ->
+                            "Starts in ${live.daysUntilStart} ${if (live.daysUntilStart == 1) "day" else "days"} • ${live.totalCompleted}/${live.totalSessions}"
+                        else -> "${live.totalCompleted}/${live.totalSessions} completed"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                            .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenFieldPlan)
+                            .testTag("shelf_lfe_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(palette.accentSoft)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Explore, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = LfeScheduleTemplate.PROGRAM_CODE,
+                                    fontFamily = LoraFontFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = subtitle,
+                                    fontFamily = s.uiFont(InterFontFamily),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "→",
+                                fontSize = 16.sp,
+                                color = palette.accent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
                 if (notebooks.isNotEmpty()) {
                     item {
                         OutlinedTextField(
@@ -552,6 +631,13 @@ fun ShelfScreen(
                 onSaveJourney(title, subtitle, startLabel, destLabel, coverHex, current?.id)
                 showCreateJourneyDialog = false
                 editingJourney = null
+            },
+            onCreateFromLfe201 = onCreateFromLfe201?.let { action ->
+                {
+                    showCreateJourneyDialog = false
+                    editingJourney = null
+                    action()
+                }
             }
         )
     }

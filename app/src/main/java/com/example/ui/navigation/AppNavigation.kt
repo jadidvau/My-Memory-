@@ -34,6 +34,7 @@ import com.example.ui.components.GitHubUpdateDialog
 import com.example.ui.components.TopTab
 import com.example.ui.screens.calendar.MemoryCalendarScreen
 import com.example.ui.screens.editor.MemoryEditorScreen
+import com.example.ui.screens.field.FieldPlanScreen
 import com.example.ui.screens.journey.JourneyDetailScreen
 import com.example.ui.screens.map.TourMapScreen
 import com.example.ui.screens.media.PhotosTimelineScreen
@@ -62,6 +63,7 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val mapPins by viewModel.mapPins.collectAsStateWithLifecycle()
     val journeys by viewModel.journeys.collectAsStateWithLifecycle()
+    val fieldSessions by viewModel.fieldSessions.collectAsStateWithLifecycle()
     val learnedWords by viewModel.learnedWords.collectAsStateWithLifecycle()
     val allTags by viewModel.allTags.collectAsStateWithLifecycle()
     val savedPlaces by viewModel.savedPlaces.collectAsStateWithLifecycle()
@@ -130,7 +132,14 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         allPeople = allPeople,
                         filteredMedia = filteredMedia,
                         filteredJourneyNodes = filteredJourneyNodes,
-                        onOpenCalendar = { navController.navigate("calendar") }
+                        onOpenCalendar = { navController.navigate("calendar") },
+                        fieldSessions = fieldSessions,
+                        onOpenFieldPlan = { navController.navigate("field_plan") },
+                        onCreateFromLfe201 = {
+                            viewModel.createOrOpenJourneyFromLfe { jId ->
+                                navController.navigate("journey/$jId")
+                            }
+                        }
                     )
                 }
 
@@ -169,6 +178,43 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onBack = { navController.popBackStack() },
                         onOpenNotebook = { nbId -> navController.navigate("notebook/$nbId") },
                         onOpenJourney = { jId -> navController.navigate("journey/$jId") }
+                    )
+                }
+
+                composable("field_plan") {
+                    FieldPlanScreen(
+                        sessions = fieldSessions,
+                        savedPeople = allPeople,
+                        onBack = { navController.popBackStack() },
+                        onLoadTemplate = viewModel::loadLfeTemplate,
+                        onResetSchedule = viewModel::resetLfeSchedule,
+                        onSaveSession = viewModel::saveFieldSession,
+                        onToggleCompleted = viewModel::toggleFieldSessionCompleted,
+                        onToggleReminder = viewModel::toggleFieldSessionReminder,
+                        onCopyMedia = viewModel::copyMediaFileForEditor,
+                        onExportDayPdf = { dayNum, dayLabel, list ->
+                            viewModel.exportFieldDayPdf(
+                                dayNumber = dayNum,
+                                dayLabel = dayLabel,
+                                daySessions = list,
+                                isBangla = appStrings.isBangla,
+                                shareTitle = appStrings.pdfReadyTitle,
+                                errorMsg = appStrings.pdfExportFailed
+                            )
+                        },
+                        onExportFullPdf = {
+                            viewModel.exportFullLfePdf(
+                                isBangla = appStrings.isBangla,
+                                shareTitle = appStrings.pdfReadyTitle,
+                                errorMsg = appStrings.pdfExportFailed
+                            )
+                        },
+                        onCreateOrOpenJourney = {
+                            viewModel.createOrOpenJourneyFromLfe { jId ->
+                                navController.navigate("journey/$jId")
+                            }
+                        },
+                        onShowMessage = viewModel::showToast
                     )
                 }
 
