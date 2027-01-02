@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Palette
@@ -87,6 +88,7 @@ import com.example.ui.components.HardcoverNotebookCard
 import com.example.ui.components.LocalPhotoImage
 import com.example.ui.components.NewNotebookDialog
 import com.example.data.service.LiveWeather
+import com.example.data.service.WalkTrackingState
 import com.example.ui.components.LiveWeatherPill
 import com.example.ui.components.PeoplePillsRow
 import com.example.ui.components.ambientPaperShimmer
@@ -125,7 +127,10 @@ fun ShelfScreen(
     onCreateFromLfe201: (() -> Unit)? = null,
     liveWeather: LiveWeather? = null,
     isRefreshingWeather: Boolean = false,
-    onRefreshWeather: () -> Unit = {}
+    onRefreshWeather: () -> Unit = {},
+    walkTrackingState: WalkTrackingState = WalkTrackingState(),
+    walkHistoryCount: Int = 0,
+    onOpenStepTracker: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -343,6 +348,79 @@ fun ShelfScreen(
                                 text = "→",
                                 fontSize = 16.sp,
                                 color = palette.accent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                // Compact Field Walk / Step Tracker quick-launch card
+                item {
+                    val isLive = walkTrackingState.isTracking
+                    val walkSubtitle = if (isLive) {
+                        val badge = if (walkTrackingState.isPaused) s.walkPausedBadge else s.walkLiveBadge
+                        "$badge • ${walkTrackingState.steps} ${s.walkStepsUnit} • ${"%.2f".format(java.util.Locale.US, walkTrackingState.totalDistanceKm)} km"
+                    } else if (walkHistoryCount > 0) {
+                        "${s.stepTrackerSubtitle} • $walkHistoryCount"
+                    } else {
+                        s.stepTrackerSubtitle
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                            .border(
+                                width = 1.dp,
+                                color = if (isLive) palette.positive.copy(alpha = 0.6f) else palette.hairline,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable(onClick = onOpenStepTracker)
+                            .testTag("shelf_step_tracker_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(if (isLive) palette.positive.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isLive) palette.positive.copy(alpha = 0.16f) else palette.accentSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.DirectionsWalk,
+                                    contentDescription = s.stepTrackerTitle,
+                                    tint = if (isLive) palette.positive else palette.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = s.stepTrackerTitle,
+                                    fontFamily = s.uiFont(LoraFontFamily),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = walkSubtitle,
+                                    fontFamily = s.uiFont(InterFontFamily),
+                                    fontSize = 11.sp,
+                                    color = if (isLive) palette.positive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "→",
+                                fontSize = 15.sp,
+                                color = if (isLive) palette.positive else palette.accent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

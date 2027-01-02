@@ -356,3 +356,50 @@ data class FieldSession(
     val timeRangeLabel: String get() = "$startTimeLabel – $endTimeLabel"
 }
 
+enum class WalkStopKind {
+    AUTO,
+    MANUAL;
+
+    companion object {
+        fun fromName(raw: String): WalkStopKind {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+        }
+    }
+}
+
+data class WalkPoint(
+    val latitude: Double,
+    val longitude: Double,
+    val timestamp: Long,
+    val accuracy: Float = 0f
+)
+
+data class WalkStop(
+    val id: String,
+    val kind: WalkStopKind = WalkStopKind.AUTO,
+    val placeName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val arrivedAt: Long,
+    val departedAt: Long = arrivedAt,
+    val durationSec: Long = 0L,
+    val note: String = ""
+)
+
+data class WalkSession(
+    val id: String,
+    val title: String,
+    val steps: Int,
+    val distanceKm: Double,
+    val durationSec: Long,
+    val calories: Int,
+    val startedAt: Long,
+    val endedAt: Long,
+    val routePoints: List<WalkPoint> = emptyList(),
+    val stops: List<WalkStop> = emptyList(),
+    val snapshotPath: String? = null,
+    val sensorSource: String = "STEP_COUNTER",
+    val avgPaceMinPerKm: Double = 0.0
+)
+
+

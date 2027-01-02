@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JourneyEntity::class,
         JourneyNodeEntity::class,
         TripExpenseEntity::class,
-        FieldSessionEntity::class
+        FieldSessionEntity::class,
+        WalkSessionEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class PerfectMemoryDatabase : RoomDatabase() {
@@ -34,6 +35,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
     abstract fun journeyNodeDao(): JourneyNodeDao
     abstract fun tripExpenseDao(): TripExpenseDao
     abstract fun fieldSessionDao(): FieldSessionDao
+    abstract fun walkSessionDao(): WalkSessionDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -156,6 +158,32 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `walk_sessions` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `steps` INTEGER NOT NULL,
+                        `distanceKm` REAL NOT NULL,
+                        `durationSec` INTEGER NOT NULL,
+                        `calories` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `endedAt` INTEGER NOT NULL,
+                        `routePointsJson` TEXT NOT NULL,
+                        `stopsJson` TEXT NOT NULL,
+                        `snapshotPath` TEXT,
+                        `sensorSource` TEXT NOT NULL,
+                        `avgPaceMinPerKm` REAL NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_walk_sessions_startedAt` ON `walk_sessions` (`startedAt`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PerfectMemoryDatabase? = null
 
@@ -166,7 +194,7 @@ abstract class PerfectMemoryDatabase : RoomDatabase() {
                     PerfectMemoryDatabase::class.java,
                     "perfect_memory.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

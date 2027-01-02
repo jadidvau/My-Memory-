@@ -31,6 +31,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
@@ -114,7 +115,8 @@ fun FieldPlanScreen(
     onCompile12DayBook: (title: String, author: String, themeId: AppThemeId) -> Unit = { _, _, _ -> },
     liveWeather: LiveWeather? = null,
     isRefreshingWeather: Boolean = false,
-    onRefreshWeather: () -> Unit = {}
+    onRefreshWeather: () -> Unit = {},
+    onOpenStepTracker: () -> Unit = {}
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
@@ -190,6 +192,12 @@ fun FieldPlanScreen(
                         onRefresh = onRefreshWeather
                     )
                 }
+            }
+            IconButton(
+                onClick = onOpenStepTracker,
+                modifier = Modifier.testTag("field_open_step_tracker_button")
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, contentDescription = s.stepTrackerTitle, tint = palette.accent)
             }
             if (sessions.isNotEmpty()) {
                 IconButton(

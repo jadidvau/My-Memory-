@@ -4,18 +4,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppThemeId
 
 @Immutable
-data class AppStrings(
-    val isBangla: Boolean,
+data class CoreUiStrings(
     val appTitle: String,
-    // Bottom navigation
     val navShelf: String,
     val navPhotos: String,
     val navVideos: String,
     val navMap: String,
     val navSettings: String,
-    // Common
     val cancel: String,
     val save: String,
     val delete: String,
@@ -25,7 +23,6 @@ data class AppStrings(
     val back: String,
     val clear: String,
     val optional: String,
-    // Shelf & Journal Tree toggle
     val shelfTagline: String,
     val notebooksTab: String,
     val journalTreeTab: String,
@@ -39,7 +36,48 @@ data class AppStrings(
     val emptyLabel: String,
     val entrySingular: String,
     val entryPlural: String,
-    // Journal Tree
+    val noEntriesYet: String,
+    val writeFirstEntryPrefix: String,
+    val deleteNotebookTitle: String,
+    val deleteEntryTitle: String,
+    val photosTitle: String,
+    val videosTitle: String,
+    val savedOffline: String,
+    val noPhotosTitle: String,
+    val noPhotosBody: String,
+    val importPhotos: String,
+    val noVideosTitle: String,
+    val noVideosBody: String,
+    val importVideos: String,
+    val photoDetails: String,
+    val videoDetails: String,
+    val captionLabel: String,
+    val locationOptionalLabel: String,
+    val linkToNotebook: String,
+    val settingsTitle: String,
+    val appearanceSection: String,
+    val alabasterLight: String,
+    val obsidianDark: String,
+    val languageSection: String,
+    val localStorageSection: String,
+    val backupSection: String,
+    val backupBody: String,
+    val exportBtn: String,
+    val importBtn: String,
+    val cloudSyncSection: String,
+    val cloudSyncTitle: String,
+    val cloudSyncBody: String,
+    val updatesSection: String,
+    val autoCheckOnLaunch: String,
+    val checkForUpdates: String,
+    val checkingLabel: String,
+    val upToDateLabel: String,
+    val updateAvailablePrefix: String,
+    val repositoryPrefix: String
+)
+
+@Immutable
+data class JourneyStrings(
     val journalTreeEmptyTitle: String,
     val journalTreeEmptyBody: String,
     val newJourney: String,
@@ -77,70 +115,6 @@ data class AppStrings(
     val noRouteCoords: String,
     val recordVoice: String,
     val stopRecording: String,
-    // Notebook
-    val noEntriesYet: String,
-    val writeFirstEntryPrefix: String,
-    val deleteNotebookTitle: String,
-    val deleteEntryTitle: String,
-    // Photos & Videos
-    val photosTitle: String,
-    val videosTitle: String,
-    val savedOffline: String,
-    val noPhotosTitle: String,
-    val noPhotosBody: String,
-    val importPhotos: String,
-    val noVideosTitle: String,
-    val noVideosBody: String,
-    val importVideos: String,
-    val photoDetails: String,
-    val videoDetails: String,
-    val captionLabel: String,
-    val locationOptionalLabel: String,
-    val linkToNotebook: String,
-    // Map
-    val mapTitle: String,
-    val mapSearchPlaceholder: String,
-    val searchingLabel: String,
-    val noPlacesFound: String,
-    val pinThisSpot: String,
-    val dropPinHere: String,
-    val locateMe: String,
-    val startJourneyNode: String,
-    val savePinTitle: String,
-    val pinTitleLabel: String,
-    val placeNameLabel: String,
-    val noteOptionalLabel: String,
-    val savePin: String,
-    val routeHere: String,
-    val turnByTurn: String,
-    val openEntry: String,
-    val liveRouteActive: String,
-    val gpsAccuracyPrefix: String,
-    val waitingForGps: String,
-    val locationDeniedMsg: String,
-    val routeOfflineFallback: String,
-    // Settings
-    val settingsTitle: String,
-    val appearanceSection: String,
-    val alabasterLight: String,
-    val obsidianDark: String,
-    val languageSection: String,
-    val localStorageSection: String,
-    val backupSection: String,
-    val backupBody: String,
-    val exportBtn: String,
-    val importBtn: String,
-    val cloudSyncSection: String,
-    val cloudSyncTitle: String,
-    val cloudSyncBody: String,
-    val updatesSection: String,
-    val autoCheckOnLaunch: String,
-    val checkForUpdates: String,
-    val checkingLabel: String,
-    val upToDateLabel: String,
-    val updateAvailablePrefix: String,
-    val repositoryPrefix: String,
-    // Expenses
     val expensesTab: String,
     val stopsTab: String,
     val addExpense: String,
@@ -164,23 +138,44 @@ data class AppStrings(
     val catStay: String,
     val catTicket: String,
     val catOther: String,
-    // PDF Book Export
     val exportPdfBook: String,
     val generatingPdf: String,
     val pdfReadyTitle: String,
     val pdfExportFailed: String,
-    // People / Friends Tagging
     val peopleLabel: String,
     val addPersonHint: String,
     val withPrefix: String,
     val filterByFriend: String,
     val matchingPhotosVideos: String,
     val matchingStops: String,
-    // Calendar View
     val calendarTitle: String,
     val noMemoriesOnDate: String,
-    val memoriesOnDateSuffix: String,
-    // LFE 201 Field Visit Companion
+    val memoriesOnDateSuffix: String
+)
+
+@Immutable
+data class MapAndFieldStrings(
+    val mapTitle: String,
+    val mapSearchPlaceholder: String,
+    val searchingLabel: String,
+    val noPlacesFound: String,
+    val pinThisSpot: String,
+    val dropPinHere: String,
+    val locateMe: String,
+    val startJourneyNode: String,
+    val savePinTitle: String,
+    val pinTitleLabel: String,
+    val placeNameLabel: String,
+    val noteOptionalLabel: String,
+    val savePin: String,
+    val routeHere: String,
+    val turnByTurn: String,
+    val openEntry: String,
+    val liveRouteActive: String,
+    val gpsAccuracyPrefix: String,
+    val waitingForGps: String,
+    val locationDeniedMsg: String,
+    val routeOfflineFallback: String,
     val fieldPlanTab: String,
     val fieldEmptyDesc: String,
     val fieldLoadTemplate: String,
@@ -205,11 +200,9 @@ data class AppStrings(
     val exportDayReportPdf: String,
     val exportFullLfePdf: String,
     val createFromLfe201: String,
-    // 5 Luxury Themes
     val midnightFieldTheme: String,
     val sageBotanicalTheme: String,
     val sepiaParchmentTheme: String,
-    // Smart Journal Analyzer
     val smartInsightsTitle: String,
     val detectedLangLabel: String,
     val langEnglishLabel: String,
@@ -220,7 +213,6 @@ data class AppStrings(
     val detectedExpensesLabel: String,
     val pullQuoteLabel: String,
     val applyMoodLabel: String,
-    // Smart Daily Page
     val smartPageView: String,
     val routeMiniMapTitle: String,
     val expenseChartTitle: String,
@@ -230,7 +222,6 @@ data class AppStrings(
     val noExpensesChartHint: String,
     val storySpreadTitle: String,
     val mediaSpreadTitle: String,
-    // 12-Day Book Compiler
     val build12DayBook: String,
     val bookCompilerTitle: String,
     val bookCompilerBody: String,
@@ -238,8 +229,11 @@ data class AppStrings(
     val authorNameLabel: String,
     val bookThemeLabel: String,
     val compileAndShareBtn: String,
-    val compilingBookMsg: String,
-    // Live Weather (Open-Meteo)
+    val compilingBookMsg: String
+)
+
+@Immutable
+data class OnlineStrings(
     val weatherUpdating: String,
     val weatherDetailsTitle: String,
     val weatherHumidityLabel: String,
@@ -248,19 +242,16 @@ data class AppStrings(
     val sunsetLabel: String,
     val weatherSourceNote: String,
     val refreshLabel: String,
-    // Nearby POIs & Road Routes
     val roadRouteBadge: String,
     val noNearbyPoisFound: String,
     val poiOfflineError: String,
     val loadingNearbyLabel: String,
     val startGoogleMapsNav: String,
-    // Translator (MyMemory)
     val translateBnEn: String,
     val translatingLabel: String,
     val translateEmptyHint: String,
     val translateOfflineError: String,
     val translateReplacedMsg: String,
-    // Cloud Backup Connector
     val cloudEndpointLabel: String,
     val cloudProviderLabel: String,
     val cloudTokenLabel: String,
@@ -272,516 +263,399 @@ data class AppStrings(
     val cloudLastSyncedPrefix: String,
     val cloudBackupSuccess: String,
     val cloudConfigSaved: String
+)
+
+@Immutable
+data class WalkStrings(
+    val stepTrackerTitle: String,
+    val stepTrackerSubtitle: String,
+    val walkLiveBadge: String,
+    val walkPausedBadge: String,
+    val walkStartBtn: String,
+    val walkPauseBtn: String,
+    val walkResumeBtn: String,
+    val walkFinishBtn: String,
+    val walkDropPinBtn: String,
+    val walkStepsLabel: String,
+    val walkDistanceLabel: String,
+    val walkTimeLabel: String,
+    val walkPaceLabel: String,
+    val walkCaloriesLabel: String,
+    val walkStopsLabel: String,
+    val walkIndoorEstimate: String,
+    val walkGpsActive: String,
+    val walkSensorStepCounter: String,
+    val walkSensorStepDetector: String,
+    val walkSensorAccelerometer: String,
+    val walkSensorGpsOnly: String,
+    val walkPermissionTitle: String,
+    val walkPermissionBody: String,
+    val walkGrantPermissions: String,
+    val walkPermissionDeniedNotice: String,
+    val walkManualPinTitle: String,
+    val walkManualPinLabelHint: String,
+    val walkManualPinNoteHint: String,
+    val walkHistoryTitle: String,
+    val walkHistoryEmpty: String,
+    val walkSummaryTitle: String,
+    val walkStartPinLabel: String,
+    val walkFinishPinLabel: String,
+    val walkAutoStopLabel: String,
+    val walkManualPinBadge: String,
+    val walkMinStaySuffix: String,
+    val walkAddToJournalBtn: String,
+    val walkExportSheetTitle: String,
+    val walkExportNotebook: String,
+    val walkExportJourney: String,
+    val walkExportLfeDay: String,
+    val walkNoNotebooksHint: String,
+    val walkNoJourneysHint: String,
+    val walkNoLfeHint: String,
+    val walkSavedToJournalMsg: String,
+    val walkDeleteTitle: String,
+    val walkDeleteBody: String,
+    val walkDiscardTitle: String,
+    val walkDiscardBody: String,
+    val walkDiscardBtn: String,
+    val walkStepsUnit: String,
+    val walkRenameTitle: String,
+    val walkNoRouteGpsNote: String
+)
+
+/**
+ * Facade keeping all localized string properties accessible directly on AppStrings
+ * while staying well below the DEX/JVM 255-parameter constructor limit.
+ */
+@Immutable
+data class AppStrings(
+    val isBangla: Boolean,
+    val core: CoreUiStrings,
+    val journey: JourneyStrings,
+    val mapField: MapAndFieldStrings,
+    val online: OnlineStrings,
+    val walk: WalkStrings
 ) {
     fun uiFont(latinDefault: FontFamily = InterFontFamily): FontFamily {
         return if (isBangla) HindSiliguriFontFamily else latinDefault
     }
+
+    // Core UI
+    val appTitle: String get() = core.appTitle
+    val navShelf: String get() = core.navShelf
+    val navPhotos: String get() = core.navPhotos
+    val navVideos: String get() = core.navVideos
+    val navMap: String get() = core.navMap
+    val navSettings: String get() = core.navSettings
+    val cancel: String get() = core.cancel
+    val save: String get() = core.save
+    val delete: String get() = core.delete
+    val edit: String get() = core.edit
+    val add: String get() = core.add
+    val close: String get() = core.close
+    val back: String get() = core.back
+    val clear: String get() = core.clear
+    val optional: String get() = core.optional
+    val shelfTagline: String get() = core.shelfTagline
+    val notebooksTab: String get() = core.notebooksTab
+    val journalTreeTab: String get() = core.journalTreeTab
+    val searchPlaceholder: String get() = core.searchPlaceholder
+    val noMatchingEntries: String get() = core.noMatchingEntries
+    val quietShelfTitle: String get() = core.quietShelfTitle
+    val quietShelfBody: String get() = core.quietShelfBody
+    val newNotebook: String get() = core.newNotebook
+    val notebookCountSingular: String get() = core.notebookCountSingular
+    val notebookCountPlural: String get() = core.notebookCountPlural
+    val emptyLabel: String get() = core.emptyLabel
+    val entrySingular: String get() = core.entrySingular
+    val entryPlural: String get() = core.entryPlural
+    val noEntriesYet: String get() = core.noEntriesYet
+    val writeFirstEntryPrefix: String get() = core.writeFirstEntryPrefix
+    val deleteNotebookTitle: String get() = core.deleteNotebookTitle
+    val deleteEntryTitle: String get() = core.deleteEntryTitle
+    val photosTitle: String get() = core.photosTitle
+    val videosTitle: String get() = core.videosTitle
+    val savedOffline: String get() = core.savedOffline
+    val noPhotosTitle: String get() = core.noPhotosTitle
+    val noPhotosBody: String get() = core.noPhotosBody
+    val importPhotos: String get() = core.importPhotos
+    val noVideosTitle: String get() = core.noVideosTitle
+    val noVideosBody: String get() = core.noVideosBody
+    val importVideos: String get() = core.importVideos
+    val photoDetails: String get() = core.photoDetails
+    val videoDetails: String get() = core.videoDetails
+    val captionLabel: String get() = core.captionLabel
+    val locationOptionalLabel: String get() = core.locationOptionalLabel
+    val linkToNotebook: String get() = core.linkToNotebook
+    val settingsTitle: String get() = core.settingsTitle
+    val appearanceSection: String get() = core.appearanceSection
+    val alabasterLight: String get() = core.alabasterLight
+    val obsidianDark: String get() = core.obsidianDark
+    val languageSection: String get() = core.languageSection
+    val localStorageSection: String get() = core.localStorageSection
+    val backupSection: String get() = core.backupSection
+    val backupBody: String get() = core.backupBody
+    val exportBtn: String get() = core.exportBtn
+    val importBtn: String get() = core.importBtn
+    val cloudSyncSection: String get() = core.cloudSyncSection
+    val cloudSyncTitle: String get() = core.cloudSyncTitle
+    val cloudSyncBody: String get() = core.cloudSyncBody
+    val updatesSection: String get() = core.updatesSection
+    val autoCheckOnLaunch: String get() = core.autoCheckOnLaunch
+    val checkForUpdates: String get() = core.checkForUpdates
+    val checkingLabel: String get() = core.checkingLabel
+    val upToDateLabel: String get() = core.upToDateLabel
+    val updateAvailablePrefix: String get() = core.updateAvailablePrefix
+    val repositoryPrefix: String get() = core.repositoryPrefix
+
+    // Journey & Expenses & Calendar
+    val journalTreeEmptyTitle: String get() = journey.journalTreeEmptyTitle
+    val journalTreeEmptyBody: String get() = journey.journalTreeEmptyBody
+    val newJourney: String get() = journey.newJourney
+    val editJourney: String get() = journey.editJourney
+    val deleteJourneyTitle: String get() = journey.deleteJourneyTitle
+    val deleteJourneyBody: String get() = journey.deleteJourneyBody
+    val journeyTitleLabel: String get() = journey.journeyTitleLabel
+    val journeySubtitleLabel: String get() = journey.journeySubtitleLabel
+    val startLocationLabel: String get() = journey.startLocationLabel
+    val destinationLabel: String get() = journey.destinationLabel
+    val viewRouteOnMap: String get() = journey.viewRouteOnMap
+    val addStopNode: String get() = journey.addStopNode
+    val editStopNode: String get() = journey.editStopNode
+    val deleteNodeTitle: String get() = journey.deleteNodeTitle
+    val deleteNodeBody: String get() = journey.deleteNodeBody
+    val roleStart: String get() = journey.roleStart
+    val roleStop: String get() = journey.roleStop
+    val roleDestination: String get() = journey.roleDestination
+    val arrivedLabel: String get() = journey.arrivedLabel
+    val departedLabel: String get() = journey.departedLabel
+    val notesLabel: String get() = journey.notesLabel
+    val photosLabel: String get() = journey.photosLabel
+    val videosLabel: String get() = journey.videosLabel
+    val voiceNoteLabel: String get() = journey.voiceNoteLabel
+    val useCurrentGps: String get() = journey.useCurrentGps
+    val searchPlaceHint: String get() = journey.searchPlaceHint
+    val emptyJourneyNodesTitle: String get() = journey.emptyJourneyNodesTitle
+    val emptyJourneyNodesBody: String get() = journey.emptyJourneyNodesBody
+    val moveUp: String get() = journey.moveUp
+    val moveDown: String get() = journey.moveDown
+    val linkToJourney: String get() = journey.linkToJourney
+    val activeJourneyRouteBanner: String get() = journey.activeJourneyRouteBanner
+    val stopsSingular: String get() = journey.stopsSingular
+    val stopsPlural: String get() = journey.stopsPlural
+    val noRouteCoords: String get() = journey.noRouteCoords
+    val recordVoice: String get() = journey.recordVoice
+    val stopRecording: String get() = journey.stopRecording
+    val expensesTab: String get() = journey.expensesTab
+    val stopsTab: String get() = journey.stopsTab
+    val addExpense: String get() = journey.addExpense
+    val editExpense: String get() = journey.editExpense
+    val deleteExpenseTitle: String get() = journey.deleteExpenseTitle
+    val deleteExpenseBody: String get() = journey.deleteExpenseBody
+    val totalTripCost: String get() = journey.totalTripCost
+    val categoryBreakdown: String get() = journey.categoryBreakdown
+    val splitPerPerson: String get() = journey.splitPerPerson
+    val peopleCountLabel: String get() = journey.peopleCountLabel
+    val paidByLabel: String get() = journey.paidByLabel
+    val payerNameLabel: String get() = journey.payerNameLabel
+    val amountBdtLabel: String get() = journey.amountBdtLabel
+    val expenseNoteLabel: String get() = journey.expenseNoteLabel
+    val linkedStopLabel: String get() = journey.linkedStopLabel
+    val noLinkedStop: String get() = journey.noLinkedStop
+    val noExpensesTitle: String get() = journey.noExpensesTitle
+    val noExpensesBody: String get() = journey.noExpensesBody
+    val catTransport: String get() = journey.catTransport
+    val catFood: String get() = journey.catFood
+    val catStay: String get() = journey.catStay
+    val catTicket: String get() = journey.catTicket
+    val catOther: String get() = journey.catOther
+    val exportPdfBook: String get() = journey.exportPdfBook
+    val generatingPdf: String get() = journey.generatingPdf
+    val pdfReadyTitle: String get() = journey.pdfReadyTitle
+    val pdfExportFailed: String get() = journey.pdfExportFailed
+    val peopleLabel: String get() = journey.peopleLabel
+    val addPersonHint: String get() = journey.addPersonHint
+    val withPrefix: String get() = journey.withPrefix
+    val filterByFriend: String get() = journey.filterByFriend
+    val matchingPhotosVideos: String get() = journey.matchingPhotosVideos
+    val matchingStops: String get() = journey.matchingStops
+    val calendarTitle: String get() = journey.calendarTitle
+    val noMemoriesOnDate: String get() = journey.noMemoriesOnDate
+    val memoriesOnDateSuffix: String get() = journey.memoriesOnDateSuffix
+
+    // Map & Field Plan & Themes & Smart Insights
+    val mapTitle: String get() = mapField.mapTitle
+    val mapSearchPlaceholder: String get() = mapField.mapSearchPlaceholder
+    val searchingLabel: String get() = mapField.searchingLabel
+    val noPlacesFound: String get() = mapField.noPlacesFound
+    val pinThisSpot: String get() = mapField.pinThisSpot
+    val dropPinHere: String get() = mapField.dropPinHere
+    val locateMe: String get() = mapField.locateMe
+    val startJourneyNode: String get() = mapField.startJourneyNode
+    val savePinTitle: String get() = mapField.savePinTitle
+    val pinTitleLabel: String get() = mapField.pinTitleLabel
+    val placeNameLabel: String get() = mapField.placeNameLabel
+    val noteOptionalLabel: String get() = mapField.noteOptionalLabel
+    val savePin: String get() = mapField.savePin
+    val routeHere: String get() = mapField.routeHere
+    val turnByTurn: String get() = mapField.turnByTurn
+    val openEntry: String get() = mapField.openEntry
+    val liveRouteActive: String get() = mapField.liveRouteActive
+    val gpsAccuracyPrefix: String get() = mapField.gpsAccuracyPrefix
+    val waitingForGps: String get() = mapField.waitingForGps
+    val locationDeniedMsg: String get() = mapField.locationDeniedMsg
+    val routeOfflineFallback: String get() = mapField.routeOfflineFallback
+    val fieldPlanTab: String get() = mapField.fieldPlanTab
+    val fieldEmptyDesc: String get() = mapField.fieldEmptyDesc
+    val fieldLoadTemplate: String get() = mapField.fieldLoadTemplate
+    val fieldResetSchedule: String get() = mapField.fieldResetSchedule
+    val fieldResetTitle: String get() = mapField.fieldResetTitle
+    val fieldResetBody: String get() = mapField.fieldResetBody
+    val fieldCompleted: String get() = mapField.fieldCompleted
+    val fieldMarkComplete: String get() = mapField.fieldMarkComplete
+    val fieldReminderLabel: String get() = mapField.fieldReminderLabel
+    val fieldNotesLabel: String get() = mapField.fieldNotesLabel
+    val fieldNotesHint: String get() = mapField.fieldNotesHint
+    val voiceToText: String get() = mapField.voiceToText
+    val fieldQuickFieldsTitle: String get() = mapField.fieldQuickFieldsTitle
+    val fieldAreaVillage: String get() = mapField.fieldAreaVillage
+    val fieldPersonMet: String get() = mapField.fieldPersonMet
+    val fieldKeyObservation: String get() = mapField.fieldKeyObservation
+    val fieldActionItem: String get() = mapField.fieldActionItem
+    val fieldCamera: String get() = mapField.fieldCamera
+    val fieldCreateJourney: String get() = mapField.fieldCreateJourney
+    val fieldOpenJourneyTree: String get() = mapField.fieldOpenJourneyTree
+    val fieldToday: String get() = mapField.fieldToday
+    val exportDayReportPdf: String get() = mapField.exportDayReportPdf
+    val exportFullLfePdf: String get() = mapField.exportFullLfePdf
+    val createFromLfe201: String get() = mapField.createFromLfe201
+    val midnightFieldTheme: String get() = mapField.midnightFieldTheme
+    val sageBotanicalTheme: String get() = mapField.sageBotanicalTheme
+    val sepiaParchmentTheme: String get() = mapField.sepiaParchmentTheme
+    val smartInsightsTitle: String get() = mapField.smartInsightsTitle
+    val detectedLangLabel: String get() = mapField.detectedLangLabel
+    val langEnglishLabel: String get() = mapField.langEnglishLabel
+    val langBanglaLabel: String get() = mapField.langBanglaLabel
+    val langBanglishLabel: String get() = mapField.langBanglishLabel
+    val suggestedMoodLabel: String get() = mapField.suggestedMoodLabel
+    val autoTagsLabel: String get() = mapField.autoTagsLabel
+    val detectedExpensesLabel: String get() = mapField.detectedExpensesLabel
+    val pullQuoteLabel: String get() = mapField.pullQuoteLabel
+    val applyMoodLabel: String get() = mapField.applyMoodLabel
+    val smartPageView: String get() = mapField.smartPageView
+    val routeMiniMapTitle: String get() = mapField.routeMiniMapTitle
+    val expenseChartTitle: String get() = mapField.expenseChartTitle
+    val activityChartTitle: String get() = mapField.activityChartTitle
+    val wordsSuffix: String get() = mapField.wordsSuffix
+    val noGpsPinsHint: String get() = mapField.noGpsPinsHint
+    val noExpensesChartHint: String get() = mapField.noExpensesChartHint
+    val storySpreadTitle: String get() = mapField.storySpreadTitle
+    val mediaSpreadTitle: String get() = mapField.mediaSpreadTitle
+    val build12DayBook: String get() = mapField.build12DayBook
+    val bookCompilerTitle: String get() = mapField.bookCompilerTitle
+    val bookCompilerBody: String get() = mapField.bookCompilerBody
+    val bookTitleLabel: String get() = mapField.bookTitleLabel
+    val authorNameLabel: String get() = mapField.authorNameLabel
+    val bookThemeLabel: String get() = mapField.bookThemeLabel
+    val compileAndShareBtn: String get() = mapField.compileAndShareBtn
+    val compilingBookMsg: String get() = mapField.compilingBookMsg
+
+    // Online Smart Features
+    val weatherUpdating: String get() = online.weatherUpdating
+    val weatherDetailsTitle: String get() = online.weatherDetailsTitle
+    val weatherHumidityLabel: String get() = online.weatherHumidityLabel
+    val weatherWindLabel: String get() = online.weatherWindLabel
+    val sunriseLabel: String get() = online.sunriseLabel
+    val sunsetLabel: String get() = online.sunsetLabel
+    val weatherSourceNote: String get() = online.weatherSourceNote
+    val refreshLabel: String get() = online.refreshLabel
+    val roadRouteBadge: String get() = online.roadRouteBadge
+    val noNearbyPoisFound: String get() = online.noNearbyPoisFound
+    val poiOfflineError: String get() = online.poiOfflineError
+    val loadingNearbyLabel: String get() = online.loadingNearbyLabel
+    val startGoogleMapsNav: String get() = online.startGoogleMapsNav
+    val translateBnEn: String get() = online.translateBnEn
+    val translatingLabel: String get() = online.translatingLabel
+    val translateEmptyHint: String get() = online.translateEmptyHint
+    val translateOfflineError: String get() = online.translateOfflineError
+    val translateReplacedMsg: String get() = online.translateReplacedMsg
+    val cloudEndpointLabel: String get() = online.cloudEndpointLabel
+    val cloudProviderLabel: String get() = online.cloudProviderLabel
+    val cloudTokenLabel: String get() = online.cloudTokenLabel
+    val cloudSaveBtn: String get() = online.cloudSaveBtn
+    val cloudTestBtn: String get() = online.cloudTestBtn
+    val cloudBackupNowBtn: String get() = online.cloudBackupNowBtn
+    val cloudDisconnectBtn: String get() = online.cloudDisconnectBtn
+    val cloudNotConfigured: String get() = online.cloudNotConfigured
+    val cloudLastSyncedPrefix: String get() = online.cloudLastSyncedPrefix
+    val cloudBackupSuccess: String get() = online.cloudBackupSuccess
+    val cloudConfigSaved: String get() = online.cloudConfigSaved
+
+    // Field Walk / Step Tracker
+    val stepTrackerTitle: String get() = walk.stepTrackerTitle
+    val stepTrackerSubtitle: String get() = walk.stepTrackerSubtitle
+    val walkLiveBadge: String get() = walk.walkLiveBadge
+    val walkPausedBadge: String get() = walk.walkPausedBadge
+    val walkStartBtn: String get() = walk.walkStartBtn
+    val walkPauseBtn: String get() = walk.walkPauseBtn
+    val walkResumeBtn: String get() = walk.walkResumeBtn
+    val walkFinishBtn: String get() = walk.walkFinishBtn
+    val walkDropPinBtn: String get() = walk.walkDropPinBtn
+    val walkStepsLabel: String get() = walk.walkStepsLabel
+    val walkDistanceLabel: String get() = walk.walkDistanceLabel
+    val walkTimeLabel: String get() = walk.walkTimeLabel
+    val walkPaceLabel: String get() = walk.walkPaceLabel
+    val walkCaloriesLabel: String get() = walk.walkCaloriesLabel
+    val walkStopsLabel: String get() = walk.walkStopsLabel
+    val walkIndoorEstimate: String get() = walk.walkIndoorEstimate
+    val walkGpsActive: String get() = walk.walkGpsActive
+    val walkSensorStepCounter: String get() = walk.walkSensorStepCounter
+    val walkSensorStepDetector: String get() = walk.walkSensorStepDetector
+    val walkSensorAccelerometer: String get() = walk.walkSensorAccelerometer
+    val walkSensorGpsOnly: String get() = walk.walkSensorGpsOnly
+    val walkPermissionTitle: String get() = walk.walkPermissionTitle
+    val walkPermissionBody: String get() = walk.walkPermissionBody
+    val walkGrantPermissions: String get() = walk.walkGrantPermissions
+    val walkPermissionDeniedNotice: String get() = walk.walkPermissionDeniedNotice
+    val walkManualPinTitle: String get() = walk.walkManualPinTitle
+    val walkManualPinLabelHint: String get() = walk.walkManualPinLabelHint
+    val walkManualPinNoteHint: String get() = walk.walkManualPinNoteHint
+    val walkHistoryTitle: String get() = walk.walkHistoryTitle
+    val walkHistoryEmpty: String get() = walk.walkHistoryEmpty
+    val walkSummaryTitle: String get() = walk.walkSummaryTitle
+    val walkStartPinLabel: String get() = walk.walkStartPinLabel
+    val walkFinishPinLabel: String get() = walk.walkFinishPinLabel
+    val walkAutoStopLabel: String get() = walk.walkAutoStopLabel
+    val walkManualPinBadge: String get() = walk.walkManualPinBadge
+    val walkMinStaySuffix: String get() = walk.walkMinStaySuffix
+    val walkAddToJournalBtn: String get() = walk.walkAddToJournalBtn
+    val walkExportSheetTitle: String get() = walk.walkExportSheetTitle
+    val walkExportNotebook: String get() = walk.walkExportNotebook
+    val walkExportJourney: String get() = walk.walkExportJourney
+    val walkExportLfeDay: String get() = walk.walkExportLfeDay
+    val walkNoNotebooksHint: String get() = walk.walkNoNotebooksHint
+    val walkNoJourneysHint: String get() = walk.walkNoJourneysHint
+    val walkNoLfeHint: String get() = walk.walkNoLfeHint
+    val walkSavedToJournalMsg: String get() = walk.walkSavedToJournalMsg
+    val walkDeleteTitle: String get() = walk.walkDeleteTitle
+    val walkDeleteBody: String get() = walk.walkDeleteBody
+    val walkDiscardTitle: String get() = walk.walkDiscardTitle
+    val walkDiscardBody: String get() = walk.walkDiscardBody
+    val walkDiscardBtn: String get() = walk.walkDiscardBtn
+    val walkStepsUnit: String get() = walk.walkStepsUnit
+    val walkRenameTitle: String get() = walk.walkRenameTitle
+    val walkNoRouteGpsNote: String get() = walk.walkNoRouteGpsNote
 }
-
-val EnglishStrings = AppStrings(
-    isBangla = false,
-    appTitle = "Perfect Memory",
-    navShelf = "Shelf",
-    navPhotos = "Photos",
-    navVideos = "Videos",
-    navMap = "Map",
-    navSettings = "Settings",
-    cancel = "Cancel",
-    save = "Save",
-    delete = "Delete",
-    edit = "Edit",
-    add = "Add",
-    close = "Close",
-    back = "Back",
-    clear = "Clear",
-    optional = "Optional",
-    shelfTagline = "Your private journal shelf",
-    notebooksTab = "Notebooks",
-    journalTreeTab = "Journal Tree",
-    searchPlaceholder = "Search entries, tags, places…",
-    noMatchingEntries = "No matching entries found.",
-    quietShelfTitle = "A quiet shelf",
-    quietShelfBody = "Create your first notebook to begin writing offline.",
-    newNotebook = "New Notebook",
-    notebookCountSingular = "notebook",
-    notebookCountPlural = "notebooks",
-    emptyLabel = "Empty",
-    entrySingular = "entry",
-    entryPlural = "entries",
-    journalTreeEmptyTitle = "No journeys yet",
-    journalTreeEmptyBody = "Build a connected route-tree for any trip with stops, timestamps, photos, videos, and notes.",
-    newJourney = "New Journey",
-    editJourney = "Edit Journey",
-    deleteJourneyTitle = "Delete Journey?",
-    deleteJourneyBody = "Remove this journey and all stops inside it?",
-    journeyTitleLabel = "Journey title",
-    journeySubtitleLabel = "Subtitle (optional)",
-    startLocationLabel = "Start location",
-    destinationLabel = "Final destination",
-    viewRouteOnMap = "View Route on Map",
-    addStopNode = "Add Stop",
-    editStopNode = "Edit Stop",
-    deleteNodeTitle = "Delete Stop?",
-    deleteNodeBody = "Remove this stop from the journey tree?",
-    roleStart = "Start",
-    roleStop = "Stop",
-    roleDestination = "Destination",
-    arrivedLabel = "Arrived",
-    departedLabel = "Departed",
-    notesLabel = "Activities & story notes",
-    photosLabel = "Photos",
-    videosLabel = "Videos",
-    voiceNoteLabel = "Voice note",
-    useCurrentGps = "Use Live GPS",
-    searchPlaceHint = "Search place",
-    emptyJourneyNodesTitle = "Start your route tree",
-    emptyJourneyNodesBody = "Add your starting point, stops along the way, and final destination.",
-    moveUp = "Move up",
-    moveDown = "Move down",
-    linkToJourney = "Add to Journal Tree (optional)",
-    activeJourneyRouteBanner = "Journey Route",
-    stopsSingular = "stop",
-    stopsPlural = "stops",
-    noRouteCoords = "Add GPS coordinates to stops to draw the route on the map.",
-    recordVoice = "Record Voice",
-    stopRecording = "Stop",
-    noEntriesYet = "No entries yet",
-    writeFirstEntryPrefix = "Tap + to write your first entry in",
-    deleteNotebookTitle = "Delete Notebook?",
-    deleteEntryTitle = "Delete Entry?",
-    photosTitle = "Photos",
-    videosTitle = "Videos",
-    savedOffline = "saved offline",
-    noPhotosTitle = "No photos yet",
-    noPhotosBody = "Add photos from your device to store them privately on your chronological timeline.",
-    importPhotos = "Import Photos",
-    noVideosTitle = "No videos yet",
-    noVideosBody = "Import videos from your device to keep them offline with real thumbnails and smooth ExoPlayer playback.",
-    importVideos = "Import Videos",
-    photoDetails = "Photo Details",
-    videoDetails = "Video Details",
-    captionLabel = "Caption",
-    locationOptionalLabel = "Location (optional)",
-    linkToNotebook = "Link to notebook",
-    mapTitle = "Map",
-    mapSearchPlaceholder = "Search places (e.g. Uttara, Rangpur)…",
-    searchingLabel = "Searching…",
-    noPlacesFound = "No places found.",
-    pinThisSpot = "Pin This Spot",
-    dropPinHere = "Drop Pin Here",
-    locateMe = "Locate Me",
-    startJourneyNode = "Start Journey Node",
-    savePinTitle = "Save Map Pin",
-    pinTitleLabel = "Title",
-    placeNameLabel = "Place Name",
-    noteOptionalLabel = "Note (optional)",
-    savePin = "Save Pin",
-    routeHere = "Route Here",
-    turnByTurn = "Turn-by-Turn",
-    openEntry = "Open Entry",
-    liveRouteActive = "Route preview",
-    gpsAccuracyPrefix = "GPS ±",
-    waitingForGps = "Waiting for GPS signal…",
-    locationDeniedMsg = "Location permission denied. Search or long-press the map to drop a pin.",
-    routeOfflineFallback = "Showing direct route (routing service offline).",
-    settingsTitle = "Settings",
-    appearanceSection = "Appearance",
-    alabasterLight = "Alabaster Light",
-    obsidianDark = "Obsidian Dark",
-    languageSection = "Language",
-    localStorageSection = "Local Storage",
-    backupSection = "Backup & Restore",
-    backupBody = "Export or restore your local journal database, journeys, media index, and saved map pins as JSON.",
-    exportBtn = "Export",
-    importBtn = "Import",
-    cloudSyncSection = "Cloud Sync",
-    cloudSyncTitle = "Cloud Sync (Coming Soon)",
-    cloudSyncBody = "All data remains stored strictly on-device via StorageSyncService.",
-    updatesSection = "GitHub Smart Updates",
-    autoCheckOnLaunch = "Auto-check on launch",
-    checkForUpdates = "Check for Updates",
-    checkingLabel = "Checking",
-    upToDateLabel = "Up to date",
-    updateAvailablePrefix = "New release",
-    repositoryPrefix = "Repository:",
-    expensesTab = "Expenses",
-    stopsTab = "Stops",
-    addExpense = "Add Expense",
-    editExpense = "Edit Expense",
-    deleteExpenseTitle = "Delete Expense?",
-    deleteExpenseBody = "Remove this expense from the trip ledger?",
-    totalTripCost = "Total Trip Cost",
-    categoryBreakdown = "Category Breakdown",
-    splitPerPerson = "Split per person",
-    peopleCountLabel = "Friends",
-    paidByLabel = "Paid by",
-    payerNameLabel = "Payer name (optional)",
-    amountBdtLabel = "Amount (৳ BDT)",
-    expenseNoteLabel = "Note (optional)",
-    linkedStopLabel = "Stop (optional)",
-    noLinkedStop = "General trip cost",
-    noExpensesTitle = "No expenses logged",
-    noExpensesBody = "Track real costs in BDT (৳) for transport, food, stay, tickets, and split easily with friends.",
-    catTransport = "Transport",
-    catFood = "Food",
-    catStay = "Stay",
-    catTicket = "Ticket",
-    catOther = "Other",
-    exportPdfBook = "Export PDF Book",
-    generatingPdf = "Preparing PDF book…",
-    pdfReadyTitle = "Share PDF Book",
-    pdfExportFailed = "Could not export PDF.",
-    peopleLabel = "Friends / People",
-    addPersonHint = "Add friend name…",
-    withPrefix = "With",
-    filterByFriend = "Filter by friend",
-    matchingPhotosVideos = "Photos & Videos",
-    matchingStops = "Journey Stops",
-    calendarTitle = "Memory Calendar",
-    noMemoriesOnDate = "No saved memories on this day.",
-    memoriesOnDateSuffix = "memories",
-    fieldPlanTab = "LFE 201",
-    fieldEmptyDesc = "Load the complete 12-day AU LFE 201 · PBN schedule (2–13 Jan 2027) to track live sessions, field notes, voice-to-text, photos, GPS spots, BDT expenses, and daily PDF reports offline.",
-    fieldLoadTemplate = "Start LFE 201 Schedule",
-    fieldResetSchedule = "Reset",
-    fieldResetTitle = "Reset LFE 201 Schedule?",
-    fieldResetBody = "Restore all 12 days back to the original AU LFE 201 · PBN template. Captured notes and completion marks will be cleared.",
-    fieldCompleted = "Completed",
-    fieldMarkComplete = "Mark Complete",
-    fieldReminderLabel = "10m reminder",
-    fieldNotesLabel = "Field Notes / Observations",
-    fieldNotesHint = "Write or dictate Bangla / English observations…",
-    voiceToText = "Voice-to-text",
-    fieldQuickFieldsTitle = "Structured Field Details",
-    fieldAreaVillage = "Area / Village",
-    fieldPersonMet = "Person Met",
-    fieldKeyObservation = "Key Observation",
-    fieldActionItem = "Action Item",
-    fieldCamera = "Camera",
-    fieldCreateJourney = "Link to Journal Tree",
-    fieldOpenJourneyTree = "Open Journal Tree",
-    fieldToday = "Today",
-    exportDayReportPdf = "Day PDF",
-    exportFullLfePdf = "Export Full LFE PDF Book",
-    createFromLfe201 = "Create from LFE 201",
-    midnightFieldTheme = "Midnight Field",
-    sageBotanicalTheme = "Sage Botanical",
-    sepiaParchmentTheme = "Sepia Parchment",
-    smartInsightsTitle = "Smart Insights",
-    detectedLangLabel = "Language",
-    langEnglishLabel = "English",
-    langBanglaLabel = "Bangla",
-    langBanglishLabel = "Banglish",
-    suggestedMoodLabel = "Mood",
-    autoTagsLabel = "Auto-tags",
-    detectedExpensesLabel = "Detected expenses",
-    pullQuoteLabel = "Pull quote",
-    applyMoodLabel = "Use",
-    smartPageView = "Smart Page",
-    routeMiniMapTitle = "Route Mini-Map",
-    expenseChartTitle = "Expense Breakdown",
-    activityChartTitle = "Daily Activity",
-    wordsSuffix = "words",
-    noGpsPinsHint = "Add GPS coordinates to sessions or stops to draw the route map.",
-    noExpensesChartHint = "Log BDT (৳) costs to visualize your expense breakdown.",
-    storySpreadTitle = "Journal Story",
-    mediaSpreadTitle = "Photo & Video Spread",
-    build12DayBook = "Build My 12-Day Book",
-    bookCompilerTitle = "Compile 12-Day Book",
-    bookCompilerBody = "Generate a print-ready hardcover-style PDF with Cover, Table of Contents, Analytics Charts, Daily Chapters, and Credits.",
-    bookTitleLabel = "Book title",
-    authorNameLabel = "Author name",
-    bookThemeLabel = "Book paper theme",
-    compileAndShareBtn = "Compile & Share PDF",
-    compilingBookMsg = "Compiling your 12-day PDF book…",
-    weatherUpdating = "Weather…",
-    weatherDetailsTitle = "Live Weather",
-    weatherHumidityLabel = "Humidity",
-    weatherWindLabel = "Wind",
-    sunriseLabel = "Sunrise",
-    sunsetLabel = "Sunset",
-    weatherSourceNote = "Open-Meteo • Cached offline",
-    refreshLabel = "Refresh",
-    roadRouteBadge = "Road Route",
-    noNearbyPoisFound = "No nearby spots found for this filter.",
-    poiOfflineError = "Nearby search unavailable offline.",
-    loadingNearbyLabel = "Finding nearby…",
-    startGoogleMapsNav = "Start Google Maps Navigation",
-    translateBnEn = "Translate (BN ↔ EN)",
-    translatingLabel = "…",
-    translateEmptyHint = "Write a note first to translate.",
-    translateOfflineError = "Translation unavailable offline.",
-    translateReplacedMsg = "Translated to",
-    cloudEndpointLabel = "HTTPS backup endpoint URL",
-    cloudProviderLabel = "Provider label",
-    cloudTokenLabel = "Bearer token (optional)",
-    cloudSaveBtn = "Save Endpoint",
-    cloudTestBtn = "Test Connection",
-    cloudBackupNowBtn = "Backup Now",
-    cloudDisconnectBtn = "Clear",
-    cloudNotConfigured = "Optional HTTPS endpoint for Google Drive webhook, Supabase, or Firebase-ready backup.",
-    cloudLastSyncedPrefix = "Last backed up:",
-    cloudBackupSuccess = "Cloud backup completed",
-    cloudConfigSaved = "Cloud endpoint saved"
-)
-
-val BanglaStrings = AppStrings(
-    isBangla = true,
-    appTitle = "পারফেক্ট মেমরি",
-    navShelf = "শেলফ",
-    navPhotos = "ছবি",
-    navVideos = "ভিডিও",
-    navMap = "ম্যাপ",
-    navSettings = "সেটিংস",
-    cancel = "বাতিল",
-    save = "সংরক্ষণ",
-    delete = "মুছুন",
-    edit = "সম্পাদনা",
-    add = "যোগ করুন",
-    close = "বন্ধ",
-    back = "ফিরে যান",
-    clear = "মুছুন",
-    optional = "ঐচ্ছিক",
-    shelfTagline = "আপনার ব্যক্তিগত স্মৃতির শেলফ",
-    notebooksTab = "নোটবুক",
-    journalTreeTab = "জার্নাল ট্রি",
-    searchPlaceholder = "লেখা, ট্যাগ বা জায়গা খুঁজুন…",
-    noMatchingEntries = "মিলে এমন কোনো লেখা পাওয়া যায়নি।",
-    quietShelfTitle = "নীরব একটি শেলফ",
-    quietShelfBody = "অফলাইনে লিখতে শুরু করতে আপনার প্রথম নোটবুক তৈরি করুন।",
-    newNotebook = "নতুন নোটবুক",
-    notebookCountSingular = "নোটবুক",
-    notebookCountPlural = "নোটবুক",
-    emptyLabel = "খালি",
-    entrySingular = "লেখা",
-    entryPlural = "লেখা",
-    journalTreeEmptyTitle = "এখনো কোনো ভ্রমণ নেই",
-    journalTreeEmptyBody = "যাত্রার প্রতিটি স্টপ, সময়, ছবি, ভিডিও ও নোট একসাথে সাজিয়ে একটি ভিজ্যুয়াল রুট-ট্রি তৈরি করুন।",
-    newJourney = "নতুন যাত্রা",
-    editJourney = "যাত্রা সম্পাদনা",
-    deleteJourneyTitle = "যাত্রাটি মুছে ফেলবেন?",
-    deleteJourneyBody = "এই যাত্রা ও এর সবগুলো স্টপ মুছে যাবে।",
-    journeyTitleLabel = "যাত্রার নাম",
-    journeySubtitleLabel = "উপশিরোনাম (ঐচ্ছিক)",
-    startLocationLabel = "শুরুর স্থান",
-    destinationLabel = "গন্তব্যস্থল",
-    viewRouteOnMap = "ম্যাপে রুট দেখুন",
-    addStopNode = "স্টপ যোগ করুন",
-    editStopNode = "স্টপ সম্পাদনা",
-    deleteNodeTitle = "স্টপটি মুছে ফেলবেন?",
-    deleteNodeBody = "জার্নাল ট্রি থেকে এই স্টপটি সরাতে চান?",
-    roleStart = "শুরু",
-    roleStop = "স্টপ",
-    roleDestination = "গন্তব্য",
-    arrivedLabel = "পৌঁছানোর সময়",
-    departedLabel = "ছাড়ার সময়",
-    notesLabel = "কার্যক্রম ও গল্প",
-    photosLabel = "ছবি",
-    videosLabel = "ভিডিও",
-    voiceNoteLabel = "ভয়েস নোট",
-    useCurrentGps = "লাইভ GPS নিন",
-    searchPlaceHint = "জায়গা খুঁজুন",
-    emptyJourneyNodesTitle = "রুট ট্রি শুরু করুন",
-    emptyJourneyNodesBody = "শুরুর স্থান, মাঝের স্টপ এবং শেষ গন্তব্য যোগ করুন।",
-    moveUp = "উপরে নিন",
-    moveDown = "নিচে নিন",
-    linkToJourney = "জার্নাল ট্রিতে যুক্ত করুন (ঐচ্ছিক)",
-    activeJourneyRouteBanner = "যাত্রার রুট",
-    stopsSingular = "স্টপ",
-    stopsPlural = "স্টপ",
-    noRouteCoords = "ম্যাপে রুট আঁকতে স্টপগুলোতে GPS অবস্থান যোগ করুন।",
-    recordVoice = "রেকর্ড করুন",
-    stopRecording = "থামান",
-    noEntriesYet = "এখনো কোনো লেখা নেই",
-    writeFirstEntryPrefix = "প্রথম লেখা লিখতে + চাপুন:",
-    deleteNotebookTitle = "নোটবুক মুছে ফেলবেন?",
-    deleteEntryTitle = "লেখাটি মুছে ফেলবেন?",
-    photosTitle = "ছবি",
-    videosTitle = "ভিডিও",
-    savedOffline = "অফলাইনে সংরক্ষিত",
-    noPhotosTitle = "এখনো কোনো ছবি নেই",
-    noPhotosBody = "ফোন থেকে ছবি যোগ করুন—সেগুলো তারিখের ক্রমে অফলাইনে সংরক্ষিত থাকবে।",
-    importPhotos = "ছবি যোগ করুন",
-    noVideosTitle = "এখনো কোনো ভিডিও নেই",
-    noVideosBody = "ফোন থেকে ভিডিও যোগ করুন—থাম্বনেইল ও ExoPlayer প্লেব্যাক সহ অফলাইনে থাকবে।",
-    importVideos = "ভিডিও যোগ করুন",
-    photoDetails = "ছবির বিবরণ",
-    videoDetails = "ভিডিওর বিবরণ",
-    captionLabel = "ক্যাপশন",
-    locationOptionalLabel = "অবস্থান (ঐচ্ছিক)",
-    linkToNotebook = "নোটবুকে যুক্ত করুন",
-    mapTitle = "ম্যাপ",
-    mapSearchPlaceholder = "জায়গা খুঁজুন (যেমন: উত্তরা, রংপুর)…",
-    searchingLabel = "খোঁজা হচ্ছে…",
-    noPlacesFound = "কোনো জায়গা পাওয়া যায়নি।",
-    pinThisSpot = "এই স্থান পিন করুন",
-    dropPinHere = "এখানে পিন দিন",
-    locateMe = "আমার অবস্থান",
-    startJourneyNode = "যাত্রার স্টপ যোগ",
-    savePinTitle = "ম্যাপ পিন সংরক্ষণ",
-    pinTitleLabel = "শিরোনাম",
-    placeNameLabel = "স্থানের নাম",
-    noteOptionalLabel = "নোট (ঐচ্ছিক)",
-    savePin = "পিন সেভ করুন",
-    routeHere = "এখানে রুট",
-    turnByTurn = "নেভিগেশন",
-    openEntry = "লেখা খুলুন",
-    liveRouteActive = "রুট দেখানো হচ্ছে",
-    gpsAccuracyPrefix = "GPS ±",
-    waitingForGps = "GPS সিগন্যালের অপেক্ষায়…",
-    locationDeniedMsg = "লোকেশন অনুমতি দেওয়া হয়নি। সার্চ করুন বা ম্যাপে চেপে ধরে পিন দিন।",
-    routeOfflineFallback = "সরাসরি রেখা দেখানো হচ্ছে (রাউটিং অফলাইন)।",
-    settingsTitle = "সেটিংস",
-    appearanceSection = "থিম",
-    alabasterLight = "অ্যালাবাস্টার লাইট",
-    obsidianDark = "অবসিডিয়ান ডার্ক",
-    languageSection = "ভাষা",
-    localStorageSection = "লোকাল স্টোরেজ",
-    backupSection = "ব্যাকআপ ও রিস্টোর",
-    backupBody = "আপনার নোটবুক, যাত্রা, মিডিয়া তালিকা ও ম্যাপ পিন JSON হিসেবে সংরক্ষণ বা পুনরুদ্ধার করুন।",
-    exportBtn = "এক্সপোর্ট",
-    importBtn = "ইমপোর্ট",
-    cloudSyncSection = "ক্লাউড সিঙ্ক",
-    cloudSyncTitle = "ক্লাউড সিঙ্ক (শীঘ্রই আসছে)",
-    cloudSyncBody = "সব ডেটা StorageSyncService এর মাধ্যমে আপনার ডিভাইসেই সংরক্ষিত থাকে।",
-    updatesSection = "গিটহাব স্মার্ট আপডেট",
-    autoCheckOnLaunch = "অ্যাপ চালুর সময় আপডেট দেখুন",
-    checkForUpdates = "আপডেট যাচাই করুন",
-    checkingLabel = "যাচাই হচ্ছে",
-    upToDateLabel = "সর্বশেষ সংস্করণ",
-    updateAvailablePrefix = "নতুন রিলিজ",
-    repositoryPrefix = "রিপোজিটরি:",
-    expensesTab = "খরচ",
-    stopsTab = "স্টপ",
-    addExpense = "খরচ যোগ করুন",
-    editExpense = "খরচ সম্পাদনা",
-    deleteExpenseTitle = "খরচ মুছে ফেলবেন?",
-    deleteExpenseBody = "এই ভ্রমণ খরচটি তালিকা থেকে সরাতে চান?",
-    totalTripCost = "মোট ভ্রমণ খরচ",
-    categoryBreakdown = "খাতভিত্তিক হিসাব",
-    splitPerPerson = "জনপ্রতি খরচ",
-    peopleCountLabel = "সদস্য",
-    paidByLabel = "পরিশোধকারী",
-    payerNameLabel = "কার টাকায় (ঐচ্ছিক)",
-    amountBdtLabel = "পরিমাণ (৳ টাকা)",
-    expenseNoteLabel = "নোট (ঐচ্ছিক)",
-    linkedStopLabel = "স্টপ (ঐচ্ছিক)",
-    noLinkedStop = "সাধারণ ভ্রমণ খরচ",
-    noExpensesTitle = "কোনো খরচ যোগ করা হয়নি",
-    noExpensesBody = "যাতায়াত, খাবার, থাকা ও টিকিটের খরচ টাকায় (৳) হিসাব করুন ও বন্ধুদের মধ্যে সমান ভাগে ভাগ করুন।",
-    catTransport = "যাতায়াত",
-    catFood = "খাবার",
-    catStay = "থাকা",
-    catTicket = "টিকিট",
-    catOther = "অন্যান্য",
-    exportPdfBook = "PDF বই এক্সপোর্ট",
-    generatingPdf = "PDF বই তৈরি হচ্ছে…",
-    pdfReadyTitle = "PDF বই শেয়ার করুন",
-    pdfExportFailed = "PDF এক্সপোর্ট করা যায়নি।",
-    peopleLabel = "বন্ধু / সঙ্গী",
-    addPersonHint = "বন্ধুর নাম লিখুন…",
-    withPrefix = "সাথে",
-    filterByFriend = "বন্ধু অনুযায়ী খুঁজুন",
-    matchingPhotosVideos = "ছবি ও ভিডিও",
-    matchingStops = "যাত্রার স্টপ",
-    calendarTitle = "স্মৃতির ক্যালেন্ডার",
-    noMemoriesOnDate = "এই দিনে কোনো সংরক্ষিত স্মৃতি নেই।",
-    memoriesOnDateSuffix = "টি স্মৃতি",
-    fieldPlanTab = "LFE 201",
-    fieldEmptyDesc = "১২ দিনের সম্পূর্ণ AU LFE 201 · PBN সময়সূচি (২–১৩ জানুয়ারি ২০২৭) লোড করে লাইভ সেশন, ফিল্ড নোট, ভয়েস-টু-টেক্সট, ছবি, GPS অবস্থান, খরচ ও দৈনিক PDF রিপোর্ট অফলাইনে সংরক্ষণ করুন।",
-    fieldLoadTemplate = "LFE 201 সময়সূচি শুরু করুন",
-    fieldResetSchedule = "রিসেট",
-    fieldResetTitle = "সময়সূচি রিসেট করবেন?",
-    fieldResetBody = "১২ দিনের মূল AU LFE 201 · PBN সময়সূচি আবার লোড হবে। আগের নোট ও টিক চিহ্ন মুছে যাবে।",
-    fieldCompleted = "সম্পন্ন",
-    fieldMarkComplete = "সম্পন্ন করুন",
-    fieldReminderLabel = "১০ মি. আগে রিমাইন্ডার",
-    fieldNotesLabel = "ফিল্ড নোট / পর্যবেক্ষণ",
-    fieldNotesHint = "বাংলা বা ইংরেজিতে লিখুন অথবা ভয়েসে বলুন…",
-    voiceToText = "ভয়েস-টু-টেক্সট",
-    fieldQuickFieldsTitle = "ফিল্ড ভিজিটের মূল তথ্য",
-    fieldAreaVillage = "এলাকা / গ্রাম",
-    fieldPersonMet = "সাক্ষাৎকৃত ব্যক্তি",
-    fieldKeyObservation = "মূল পর্যবেক্ষণ",
-    fieldActionItem = "পরবর্তী করণীয়",
-    fieldCamera = "ক্যামেরা",
-    fieldCreateJourney = "জার্নাল ট্রিতে যুক্ত করুন",
-    fieldOpenJourneyTree = "জার্নাল ট্রি খুলুন",
-    fieldToday = "আজ",
-    exportDayReportPdf = "দিনের PDF",
-    exportFullLfePdf = "সম্পূর্ণ LFE PDF বই",
-    createFromLfe201 = "LFE 201 থেকে তৈরি করুন",
-    midnightFieldTheme = "মিডনাইট ফিল্ড",
-    sageBotanicalTheme = "সেইজ বোটানিক্যাল",
-    sepiaParchmentTheme = "সেপিয়া পার্চমেন্ট",
-    smartInsightsTitle = "স্মার্ট বিশ্লেষণ",
-    detectedLangLabel = "ভাষা",
-    langEnglishLabel = "ইংরেজি",
-    langBanglaLabel = "বাংলা",
-    langBanglishLabel = "বাংলিশ",
-    suggestedMoodLabel = "অনুভূতি",
-    autoTagsLabel = "স্বয়ংক্রিয় ট্যাগ",
-    detectedExpensesLabel = "শনাক্তকৃত খরচ",
-    pullQuoteLabel = "উল্লেখযোগ্য উক্তি",
-    applyMoodLabel = "ব্যবহার",
-    smartPageView = "স্মার্ট পেজ",
-    routeMiniMapTitle = "রুট মিনি-ম্যাপ",
-    expenseChartTitle = "খরচের হিসাব",
-    activityChartTitle = "দিনের কার্যক্রম",
-    wordsSuffix = "শব্দ",
-    noGpsPinsHint = "রুট ম্যাপ দেখতে সেশন বা স্টপে GPS অবস্থান যোগ করুন।",
-    noExpensesChartHint = "চার্ট দেখতে টাকায় (৳) খরচ যোগ করুন।",
-    storySpreadTitle = "দিনের গল্প",
-    mediaSpreadTitle = "ছবি ও ভিডিও গ্যালারি",
-    build12DayBook = "১২ দিনের বই তৈরি করুন",
-    bookCompilerTitle = "১২ দিনের সম্পূর্ণ বই",
-    bookCompilerBody = "কভার পেজ, সূচিপত্র, বিশ্লেষণ চার্ট, প্রতিটি দিনের অধ্যায় ও ক্রেডিটসহ প্রিন্ট-রেডি PDF বই তৈরি করুন।",
-    bookTitleLabel = "বইয়ের শিরোনাম",
-    authorNameLabel = "লেখকের নাম",
-    bookThemeLabel = "বইয়ের পেপার থিম",
-    compileAndShareBtn = "বই তৈরি ও শেয়ার করুন",
-    compilingBookMsg = "১২ দিনের PDF বই তৈরি হচ্ছে…",
-    weatherUpdating = "আবহাওয়া…",
-    weatherDetailsTitle = "লাইভ আবহাওয়া",
-    weatherHumidityLabel = "আর্দ্রতা",
-    weatherWindLabel = "বাতাসের গতি",
-    sunriseLabel = "সূর্যোদয়",
-    sunsetLabel = "সূর্যাস্ত",
-    weatherSourceNote = "Open-Meteo • অফলাইনে সংরক্ষিত",
-    refreshLabel = "রিফ্রেশ",
-    roadRouteBadge = "সড়ক রুট",
-    noNearbyPoisFound = "আশেপাশে এই ধরনের স্থান পাওয়া যায়নি।",
-    poiOfflineError = "অফলাইনে আশেপাশের স্থান খোঁজা যায়নি।",
-    loadingNearbyLabel = "খোঁজা হচ্ছে…",
-    startGoogleMapsNav = "Google Maps নেভিগেশন শুরু",
-    translateBnEn = "অনুবাদ (বাংলা ↔ ইংরেজি)",
-    translatingLabel = "…",
-    translateEmptyHint = "অনুবাদ করতে আগে কিছু লিখুন।",
-    translateOfflineError = "অফলাইনে অনুবাদ পাওয়া যায়নি।",
-    translateReplacedMsg = "অনুবাদ সম্পন্ন:",
-    cloudEndpointLabel = "HTTPS ব্যাকআপ এন্ডপয়েন্ট URL",
-    cloudProviderLabel = "প্রোভাইডারের নাম",
-    cloudTokenLabel = "Bearer টোকেন (ঐচ্ছিক)",
-    cloudSaveBtn = "সেভ করুন",
-    cloudTestBtn = "সংযোগ পরীক্ষা",
-    cloudBackupNowBtn = "এখনই ব্যাকআপ",
-    cloudDisconnectBtn = "মুছুন",
-    cloudNotConfigured = "Google Drive ওয়েবহুক, Supabase বা Firebase-রেডি ব্যাকআপের জন্য ঐচ্ছিক HTTPS এন্ডপয়েন্ট।",
-    cloudLastSyncedPrefix = "সর্বশেষ ব্যাকআপ:",
-    cloudBackupSuccess = "ক্লাউড ব্যাকআপ সম্পন্ন",
-    cloudConfigSaved = "ক্লাউড এন্ডপয়েন্ট সংরক্ষিত"
-)
 
 fun stringsFor(language: AppLanguage): AppStrings {
     return if (language == AppLanguage.BANGLA) BanglaStrings else EnglishStrings
 }
 
-fun AppStrings.themeName(themeId: com.example.data.model.AppThemeId): String = when (themeId) {
-    com.example.data.model.AppThemeId.ALABASTER -> alabasterLight
-    com.example.data.model.AppThemeId.OBSIDIAN -> obsidianDark
-    com.example.data.model.AppThemeId.MIDNIGHT_FIELD -> midnightFieldTheme
-    com.example.data.model.AppThemeId.SAGE_BOTANICAL -> sageBotanicalTheme
-    com.example.data.model.AppThemeId.SEPIA_PARCHMENT -> sepiaParchmentTheme
+fun AppStrings.themeName(themeId: AppThemeId): String = when (themeId) {
+    AppThemeId.ALABASTER -> alabasterLight
+    AppThemeId.OBSIDIAN -> obsidianDark
+    AppThemeId.MIDNIGHT_FIELD -> midnightFieldTheme
+    AppThemeId.SAGE_BOTANICAL -> sageBotanicalTheme
+    AppThemeId.SEPIA_PARCHMENT -> sepiaParchmentTheme
 }
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

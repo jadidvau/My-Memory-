@@ -212,3 +212,24 @@ data class FieldSessionEntity(
     val updatedAt: Long
 )
 
+@Entity(
+    tableName = "walk_sessions",
+    indices = [Index("startedAt")]
+)
+data class WalkSessionEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val steps: Int,
+    val distanceKm: Double,
+    val durationSec: Long,
+    val calories: Int,
+    val startedAt: Long,
+    val endedAt: Long,
+    val routePointsJson: String,
+    val stopsJson: String,
+    val snapshotPath: String?,
+    val sensorSource: String,
+    val avgPaceMinPerKm: Double
+)
+
+

@@ -27,12 +27,16 @@ import com.example.data.model.MemoryEntry
 import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
+import com.example.data.model.WalkSession
 import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.LocalOnlyStorageSyncService
 import com.example.data.service.LocationHelper
 import com.example.data.service.MediaImportHelper
 import com.example.data.service.SmartSuggestionEngine
 import com.example.data.service.StorageSyncService
+import com.example.data.service.WalkSnapshotGenerator
+import com.example.data.service.toDomain
+import com.example.data.service.toEntity
 import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +61,7 @@ class MemoryRepository(
     private val journeyNodeDao = db.journeyNodeDao()
     private val tripExpenseDao = db.tripExpenseDao()
     private val fieldSessionDao = db.fieldSessionDao()
+    private val walkSessionDao = db.walkSessionDao()
 
     val entriesFlow: Flow<List<MemoryEntry>> = combine(
         memoryDao.observeAll(),
@@ -119,6 +124,9 @@ class MemoryRepository(
     }
 
     val fieldSessionsFlow: Flow<List<FieldSession>> = fieldSessionDao.observeAll()
+        .map { list -> list.map { it.toDomain() } }
+
+    val walkSessionsFlow: Flow<List<WalkSession>> = walkSessionDao.observeAll()
         .map { list -> list.map { it.toDomain() } }
 
     suspend fun saveNotebook(
@@ -552,6 +560,125 @@ class MemoryRepository(
         } else {
             MediaImportHelper.importPhoto(context, uri).map { it.filePath }
         }
+    }
+
+    // Field Walk / Step Tracker CRUD & Journal Export
+    suspend fun saveWalkSession(session: WalkSession) = withContext(Dispatchers.IO) {
+        walkSessionDao.upsert(session.toEntity())
+    }
+
+    suspend fun updateWalkSnapshot(sessionId: String, snapshotPath: String) = withContext(Dispatchers.IO) {
+        walkSessionDao.updateSnapshotPath(sessionId, snapshotPath)
+    }
+
+    suspend fun deleteWalkSession(sessionId: String) = withContext(Dispatchers.IO) {
+        walkSessionDao.getById(sessionId)?.snapshotPath?.let { path ->
+            try { File(path).takeIf { it.exists() }?.delete() } catch (_: Exception) {}
+        }
+        walkSessionDao.deleteById(sessionId)
+    }
+
+    suspend fun saveWalkToNotebook(
+        session: WalkSession,
+        notebookId: String,
+        snapshotPath: String?,
+        isBangla: Boolean
+    ): MemoryEntry = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val entryId = "ent_walk_${UUID.randomUUID().toString().take(8)}"
+        val firstPt = session.routePoints.firstOrNull()
+        val summaryText = WalkSnapshotGenerator.formatWalkSummaryText(session, isBangla)
+        val blocks = buildList {
+            if (!snapshotPath.isNullOrBlank() && File(snapshotPath).exists()) {
+                add(
+                    MediaBlock(
+                        id = "blk_${UUID.randomUUID().toString().take(8)}",
+                        entryId = entryId,
+                        type = BlockType.PHOTO,
+                        content = snapshotPath,
+                        caption = "${session.steps} steps • ${"%.2f".format(java.util.Locale.US, session.distanceKm)} km",
+                        sortOrder = 0
+                    )
+                )
+            }
+            add(
+                MediaBlock(
+                    id = "blk_${UUID.randomUUID().toString().take(8)}",
+                    entryId = entryId,
+                    type = BlockType.TEXT,
+                    content = summaryText,
+                    sortOrder = if (isEmpty()) 0 else 1
+                )
+            )
+        }
+        val entry = MemoryEntry(
+            id = entryId,
+            notebookId = notebookId,
+            title = session.title,
+            createdAt = session.startedAt,
+            updatedAt = now,
+            moodId = "adventurous",
+            weatherLabel = "",
+            tags = listOf("walk", "field-walk", "steps"),
+            isFavorite = false,
+            locationName = session.stops.firstOrNull()?.placeName,
+            latitude = firstPt?.latitude,
+            longitude = firstPt?.longitude,
+            blocks = blocks
+        )
+        saveMemoryEntry(entry)
+        entry
+    }
+
+    suspend fun saveWalkToJourney(
+        session: WalkSession,
+        journeyId: String,
+        snapshotPath: String?,
+        isBangla: Boolean
+    ): JourneyNode = withContext(Dispatchers.IO) {
+        val firstPt = session.routePoints.firstOrNull() ?: session.stops.firstOrNull()?.let {
+            com.example.data.model.WalkPoint(it.latitude, it.longitude, it.arrivedAt)
+        }
+        val node = JourneyNode(
+            id = "node_walk_${UUID.randomUUID().toString().take(8)}",
+            journeyId = journeyId,
+            role = JourneyNodeRole.STOP,
+            title = session.title,
+            placeName = session.stops.firstOrNull()?.placeName ?: "Field Walk Route",
+            latitude = firstPt?.latitude,
+            longitude = firstPt?.longitude,
+            arrivedAt = session.startedAt,
+            departedAt = session.endedAt,
+            notes = WalkSnapshotGenerator.formatWalkSummaryText(session, isBangla),
+            moodId = "adventurous",
+            photoPaths = if (!snapshotPath.isNullOrBlank() && File(snapshotPath).exists()) listOf(snapshotPath) else emptyList(),
+            sortOrder = -1
+        )
+        saveJourneyNode(node)
+    }
+
+    suspend fun saveWalkToFieldSession(
+        session: WalkSession,
+        fieldSessionId: String,
+        snapshotPath: String?,
+        isBangla: Boolean
+    ): FieldSession? = withContext(Dispatchers.IO) {
+        val existing = fieldSessionDao.getById(fieldSessionId)?.toDomain() ?: return@withContext null
+        val summaryText = WalkSnapshotGenerator.formatWalkSummaryText(session, isBangla)
+        val mergedNotes = if (existing.notes.isBlank()) summaryText else "${existing.notes}\n\n$summaryText"
+        val mergedPhotos = if (!snapshotPath.isNullOrBlank() && File(snapshotPath).exists()) {
+            (existing.photoPaths + snapshotPath).distinct()
+        } else existing.photoPaths
+        val firstPt = session.routePoints.firstOrNull()
+        val updated = existing.copy(
+            notes = mergedNotes,
+            photoPaths = mergedPhotos,
+            latitude = existing.latitude ?: firstPt?.latitude,
+            longitude = existing.longitude ?: firstPt?.longitude,
+            locationName = existing.locationName ?: session.stops.firstOrNull()?.placeName,
+            updatedAt = System.currentTimeMillis()
+        )
+        saveFieldSession(updated)
     }
 
     suspend fun computeStorageStats(): StorageStats = withContext(Dispatchers.IO) {

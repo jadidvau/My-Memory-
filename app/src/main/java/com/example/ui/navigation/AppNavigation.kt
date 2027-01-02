@@ -42,13 +42,18 @@ import com.example.ui.screens.media.VideosTimelineScreen
 import com.example.ui.screens.notebook.NotebookScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.shelf.ShelfScreen
+import com.example.ui.screens.walk.StepTrackerScreen
+import com.example.ui.screens.walk.WalkSummaryScreen
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.stringsFor
 import com.example.ui.viewmodel.MainViewModel
 
 @Composable
-fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
+fun PerfectMemoryAppRoot(
+    viewModel: MainViewModel,
+    openStepTrackerTrigger: Int = 0
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: TopTab.SHELF.route
@@ -80,9 +85,27 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
     val cloudConfig by viewModel.cloudConfig.collectAsStateWithLifecycle()
     val cloudSyncProgress by viewModel.cloudSyncProgress.collectAsStateWithLifecycle()
     val cloudStatusMessage by viewModel.cloudStatusMessage.collectAsStateWithLifecycle()
+    val walkSessions by viewModel.walkSessions.collectAsStateWithLifecycle()
+    val walkTrackingState by viewModel.walkTrackingState.collectAsStateWithLifecycle()
 
     var focusLatLon by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var activeRouteJourneyId by remember { mutableStateOf<String?>(null) }
+
+    // Open Step Tracker when tapped from the persistent foreground notification
+    LaunchedEffect(openStepTrackerTrigger) {
+        if (openStepTrackerTrigger > 0 && currentRoute != "step_tracker") {
+            navController.navigate("step_tracker") { launchSingleTop = true }
+        }
+    }
+
+    // Automatically open Walk Summary & Route Map when Finish saves a completed walk
+    LaunchedEffect(Unit) {
+        viewModel.completedWalkEvent.collect { completed ->
+            navController.navigate("walk_summary/${completed.id}") {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMessage) {
@@ -147,7 +170,10 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         },
                         liveWeather = liveWeather,
                         isRefreshingWeather = isRefreshingWeather,
-                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) }
+                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) },
+                        walkTrackingState = walkTrackingState,
+                        walkHistoryCount = walkSessions.size,
+                        onOpenStepTracker = { navController.navigate("step_tracker") }
                     )
                 }
 
@@ -237,7 +263,8 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onShowMessage = viewModel::showToast,
                         liveWeather = liveWeather,
                         isRefreshingWeather = isRefreshingWeather,
-                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) }
+                        onRefreshWeather = { viewModel.refreshLiveWeather(force = true) },
+                        onOpenStepTracker = { navController.navigate("step_tracker") }
                     )
                 }
 
@@ -260,8 +287,50 @@ fun PerfectMemoryAppRoot(viewModel: MainViewModel) {
                         onSaveJourneyNode = viewModel::saveJourneyNode,
                         onCopyMedia = viewModel::copyMediaFileForEditor,
                         onOpenMemory = { nbId, _ -> navController.navigate("notebook/$nbId") },
+                        onShowMessage = viewModel::showToast,
+                        onOpenStepTracker = { navController.navigate("step_tracker") },
+                        isWalkTracking = walkTrackingState.isTracking
+                    )
+                }
+
+                composable("step_tracker") {
+                    StepTrackerScreen(
+                        trackingState = walkTrackingState,
+                        walkHistory = walkSessions,
+                        onBack = { navController.popBackStack() },
+                        onOpenWalkSummary = { id -> navController.navigate("walk_summary/$id") },
+                        onDeleteWalk = viewModel::deleteWalkSession,
                         onShowMessage = viewModel::showToast
                     )
+                }
+
+                composable(
+                    route = "walk_summary/{sessionId}",
+                    arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+                ) { entry ->
+                    val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
+                    val walkSession = walkSessions.firstOrNull { it.id == sessionId }
+                    if (walkSession != null) {
+                        WalkSummaryScreen(
+                            session = walkSession,
+                            notebooks = notebooks,
+                            journeys = journeys,
+                            fieldSessions = fieldSessions,
+                            onBack = { navController.popBackStack() },
+                            onRenameWalk = viewModel::renameWalkSession,
+                            onDeleteWalk = viewModel::deleteWalkSession,
+                            onSnapshotCaptured = viewModel::updateWalkSnapshotPath,
+                            onSaveToNotebook = { ws, nbId ->
+                                viewModel.saveWalkToNotebook(ws, nbId, appStrings.isBangla, appStrings.walkSavedToJournalMsg)
+                            },
+                            onSaveToJourney = { ws, jId ->
+                                viewModel.saveWalkToJourney(ws, jId, appStrings.isBangla, appStrings.walkSavedToJournalMsg)
+                            },
+                            onSaveToFieldSession = { ws, fsId ->
+                                viewModel.saveWalkToFieldSession(ws, fsId, appStrings.isBangla, appStrings.walkSavedToJournalMsg)
+                            }
+                        )
+                    }
                 }
 
                 composable(TopTab.SETTINGS.route) {

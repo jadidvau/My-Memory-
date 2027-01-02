@@ -47,6 +47,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.AddLocationAlt
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AltRoute
@@ -145,7 +146,9 @@ fun TourMapScreen(
     onSaveJourneyNode: (JourneyNode) -> Unit,
     onCopyMedia: suspend (Uri, Boolean) -> Result<String>,
     onOpenMemory: (notebookId: String, entryId: String) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onOpenStepTracker: () -> Unit = {},
+    isWalkTracking: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -847,6 +850,25 @@ fun TourMapScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.End
         ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isWalkTracking) palette.positive else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .size(48.dp)
+                    .border(1.dp, if (isWalkTracking) palette.positive else palette.hairline, CircleShape)
+                    .clickable { onOpenStepTracker() }
+                    .testTag("map_step_tracker_fab")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.DirectionsWalk,
+                        contentDescription = s.stepTrackerTitle,
+                        tint = if (isWalkTracking) Color.White else palette.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,

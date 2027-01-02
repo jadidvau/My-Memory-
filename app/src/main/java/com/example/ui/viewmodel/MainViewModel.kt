@@ -22,14 +22,19 @@ import com.example.data.model.Notebook
 import com.example.data.model.StorageStats
 import com.example.data.model.TripExpense
 import com.example.data.model.UpdateCheckState
+import com.example.data.model.WalkSession
 import com.example.data.service.BookPdfCompiler
 import com.example.data.service.CloudConnectorConfig
 import com.example.data.service.FieldReminderScheduler
+import com.example.data.service.FieldWalkTrackingStateHolder
 import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.LiveWeather
 import com.example.data.service.LocationHelper
 import com.example.data.service.PdfBookExporter
+import com.example.data.service.WalkSnapshotGenerator
+import com.example.data.service.WalkTrackingState
 import com.example.data.service.WeatherService
+import kotlinx.coroutines.flow.SharedFlow
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -72,6 +77,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val fieldSessions: StateFlow<List<FieldSession>> = repo.fieldSessionsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val walkSessions: StateFlow<List<WalkSession>> = repo.walkSessionsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val walkTrackingState: StateFlow<WalkTrackingState> = FieldWalkTrackingStateHolder.state
+    val completedWalkEvent: SharedFlow<WalkSession> = FieldWalkTrackingStateHolder.completedWalk
 
     val learnedWords: StateFlow<List<LearnedWordEntity>> = repo.learnedWordsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -580,6 +591,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun copyMediaFileForEditor(uri: Uri, isVideo: Boolean): Result<String> {
         return repo.copyMediaFileForEditor(uri, isVideo)
+    }
+
+    // Field Walk / Step Tracker actions
+    fun renameWalkSession(session: WalkSession, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repo.saveWalkSession(session.copy(title = clean))
+            _toastMessage.value = "Updated \"$clean\""
+        }
+    }
+
+    fun deleteWalkSession(sessionId: String) {
+        viewModelScope.launch {
+            repo.deleteWalkSession(sessionId)
+            _toastMessage.value = "Walk deleted"
+        }
+    }
+
+    fun updateWalkSnapshotPath(sessionId: String, snapshotPath: String) {
+        viewModelScope.launch {
+            repo.updateWalkSnapshot(sessionId, snapshotPath)
+        }
+    }
+
+    fun saveWalkToNotebook(session: WalkSession, notebookId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
+            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            repo.saveWalkToNotebook(session, notebookId, snap, isBangla)
+            refreshStorageStats()
+            _toastMessage.value = successMsg
+            onDone()
+        }
+    }
+
+    fun saveWalkToJourney(session: WalkSession, journeyId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
+            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            repo.saveWalkToJourney(session, journeyId, snap, isBangla)
+            refreshStorageStats()
+            _toastMessage.value = successMsg
+            onDone()
+        }
+    }
+
+    fun saveWalkToFieldSession(session: WalkSession, fieldSessionId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
+            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            repo.saveWalkToFieldSession(session, fieldSessionId, snap, isBangla)
+            _toastMessage.value = successMsg
+            onDone()
+        }
     }
 
     fun refreshStorageStats() {

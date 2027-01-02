@@ -248,3 +248,28 @@ interface FieldSessionDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface WalkSessionDao {
+    @Query("SELECT * FROM walk_sessions ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<WalkSessionEntity>>
+
+    @Query("SELECT * FROM walk_sessions ORDER BY startedAt DESC")
+    suspend fun getAll(): List<WalkSessionEntity>
+
+    @Query("SELECT * FROM walk_sessions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): WalkSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(session: WalkSessionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(sessions: List<WalkSessionEntity>)
+
+    @Query("UPDATE walk_sessions SET snapshotPath = :snapshotPath WHERE id = :id")
+    suspend fun updateSnapshotPath(id: String, snapshotPath: String)
+
+    @Query("DELETE FROM walk_sessions WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+
