@@ -268,6 +268,9 @@ interface WalkSessionDao {
     @Query("UPDATE walk_sessions SET snapshotPath = :snapshotPath WHERE id = :id")
     suspend fun updateSnapshotPath(id: String, snapshotPath: String)
 
+    @Query("UPDATE walk_sessions SET snapshotPath = :snapshotPath, pdfPath = :pdfPath WHERE id = :id")
+    suspend fun updateRecapAssets(id: String, snapshotPath: String?, pdfPath: String?)
+
     @Query("DELETE FROM walk_sessions WHERE id = :id")
     suspend fun deleteById(id: String)
 }

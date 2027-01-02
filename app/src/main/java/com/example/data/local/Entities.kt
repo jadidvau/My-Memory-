@@ -229,7 +229,14 @@ data class WalkSessionEntity(
     val stopsJson: String,
     val snapshotPath: String?,
     val sensorSource: String,
-    val avgPaceMinPerKm: Double
+    val avgPaceMinPerKm: Double,
+    val startPlaceName: String = "",
+    val endPlaceName: String = "",
+    val totalHaltSec: Long = 0L,
+    val farthestDistanceKm: Double = 0.0,
+    val farthestPlaceName: String = "",
+    val pdfPath: String? = null,
+    val districtsVisitedCsv: String = ""
 )
 
 

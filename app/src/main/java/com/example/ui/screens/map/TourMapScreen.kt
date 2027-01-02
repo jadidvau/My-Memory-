@@ -254,8 +254,8 @@ fun TourMapScreen(
         }
         isSearching = true
         delay(380L)
-        val biasLat = liveLocation?.latitude ?: mapViewRef?.mapCenter?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
-        val biasLon = liveLocation?.longitude ?: mapViewRef?.mapCenter?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+        val biasLat = liveLocation?.latitude
+        val biasLon = liveLocation?.longitude
         MapSearchService.searchPlaces(q, biasLat = biasLat, biasLon = biasLon, preferBangladesh = true)
             .onSuccess { searchResults = it }
             .onFailure {
@@ -291,8 +291,8 @@ fun TourMapScreen(
         activePoiCategory = cat
         selectedPoi = null
         isLoadingPois = true
-        val centerLat = liveLocation?.latitude ?: mapViewRef?.mapCenter?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
-        val centerLon = liveLocation?.longitude ?: mapViewRef?.mapCenter?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+        val centerLat = liveLocation?.latitude ?: mapViewRef?.mapCenter?.latitude ?: LocationHelper.BD_CENTER_LAT
+        val centerLon = liveLocation?.longitude ?: mapViewRef?.mapCenter?.longitude ?: LocationHelper.BD_CENTER_LON
         scope.launch {
             PoiSearchService.fetchNearbyPois(centerLat, centerLon, cat, radiusMeters = 3500)
                 .onSuccess { list ->
@@ -354,8 +354,8 @@ fun TourMapScreen(
 
     fun startJourneyNodeFlow() {
         val mv = mapViewRef
-        val lat = liveLocation?.latitude ?: mv?.mapCenter?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
-        val lon = liveLocation?.longitude ?: mv?.mapCenter?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+        val lat = liveLocation?.latitude ?: mv?.mapCenter?.latitude ?: LocationHelper.BD_CENTER_LAT
+        val lon = liveLocation?.longitude ?: mv?.mapCenter?.longitude ?: LocationHelper.BD_CENTER_LON
         nodeDraftCoords = Triple(lat, lon, "")
         scope.launch {
             val place = LocationHelper.reverseGeocodeSafe(context, lat, lon)
@@ -606,14 +606,23 @@ fun TourMapScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Full-bleed OpenStreetMap starting cleanly at Dhaka zoom 16 (never world view)
+        // Full-bleed OpenStreetMap covering all of Bangladesh (auto-centers on live GPS immediately when available)
         AndroidView(
             factory = { ctx ->
                 MapView(ctx).apply {
                     setTileSource(TileSourceFactory.MAPNIK)
                     setMultiTouchControls(true)
-                    controller.setZoom(16.0)
-                    controller.setCenter(GeoPoint(LocationHelper.DHAKA_DEFAULT_LAT, LocationHelper.DHAKA_DEFAULT_LON))
+                    val initialFocus = focusLatLon
+                    if (initialFocus != null) {
+                        controller.setZoom(LocationHelper.DEFAULT_FOCUS_ZOOM)
+                        controller.setCenter(GeoPoint(initialFocus.first, initialFocus.second))
+                    } else {
+                        controller.setZoom(LocationHelper.BD_OVERVIEW_ZOOM)
+                        controller.setCenter(GeoPoint(LocationHelper.BD_CENTER_LAT, LocationHelper.BD_CENTER_LON))
+                        post {
+                            runCatching { zoomToBoundingBox(LocationHelper.BANGLADESH_BOUNDS, false, 36) }
+                        }
+                    }
 
                     val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
                         override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
@@ -890,8 +899,8 @@ fun TourMapScreen(
                     .size(48.dp)
                     .clickable {
                         val center = mapViewRef?.mapCenter
-                        val lat = liveLocation?.latitude ?: center?.latitude ?: LocationHelper.DHAKA_DEFAULT_LAT
-                        val lon = liveLocation?.longitude ?: center?.longitude ?: LocationHelper.DHAKA_DEFAULT_LON
+                        val lat = liveLocation?.latitude ?: center?.latitude ?: LocationHelper.BD_CENTER_LAT
+                        val lon = liveLocation?.longitude ?: center?.longitude ?: LocationHelper.BD_CENTER_LON
                         triggerAnimatedPinDrop(lat, lon)
                     }
                     .testTag("drop_pin_here_fab")

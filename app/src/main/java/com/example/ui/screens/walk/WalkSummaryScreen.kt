@@ -1,7 +1,10 @@
 package com.example.ui.screens.walk
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -31,21 +34,21 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -56,17 +59,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,25 +81,25 @@ import com.example.data.model.FieldSession
 import com.example.data.model.Journey
 import com.example.data.model.Notebook
 import com.example.data.model.WalkSession
-import com.example.data.model.WalkStop
 import com.example.data.model.WalkStopKind
-import com.example.data.service.FieldWalkTrackingService
 import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.LocationHelper
-import com.example.data.service.WalkSnapshotGenerator
+import com.example.data.service.WalkRecapGenerator
 import com.example.ui.components.DateFormatters
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.LocalJournalPalette
 import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.fontForText
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -104,73 +110,134 @@ fun WalkSummaryScreen(
     notebooks: List<Notebook>,
     journeys: List<Journey>,
     fieldSessions: List<FieldSession>,
+    isGeneratingRecap: Boolean,
     onBack: () -> Unit,
     onRenameWalk: (WalkSession, String) -> Unit,
     onDeleteWalk: (String) -> Unit,
-    onSnapshotCaptured: (sessionId: String, path: String) -> Unit,
+    onRegenerateRecap: (session: WalkSession, baseMapBitmap: Bitmap?) -> Unit,
+    onSharePosterPng: (WalkSession) -> Unit,
+    onSharePdfReport: (WalkSession) -> Unit,
     onSaveToNotebook: (WalkSession, String) -> Unit,
     onSaveToJourney: (WalkSession, String) -> Unit,
     onSaveToFieldSession: (WalkSession, String) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
     val numFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
 
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recap Poster (PNG), 1 = Interactive Map
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var posterRevision by remember { mutableIntStateOf(0) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
 
-    // Configure full interactive osmdroid route map & auto-fit boundingBox
-    LaunchedEffect(mapViewRef, session.id, session.routePoints, session.stops) {
+    // Auto-generate dark poster + multi-page PDF if missing on disk
+    LaunchedEffect(session.id) {
+        val posterMissing = session.snapshotPath.isNullOrBlank() ||
+            !File(session.snapshotPath).exists() ||
+            !session.snapshotPath.contains("walk_recap_")
+        val pdfMissing = session.pdfPath.isNullOrBlank() || !File(session.pdfPath).exists()
+        if (posterMissing || pdfMissing) {
+            onRegenerateRecap(session, null)
+            posterRevision += 1
+        }
+    }
+
+    // Bump image reload revision whenever generation completes
+    var wasGenerating by remember { mutableStateOf(false) }
+    LaunchedEffect(isGeneratingRecap) {
+        if (wasGenerating && !isGeneratingRecap) {
+            posterRevision += 1
+        }
+        wasGenerating = isGeneratingRecap
+    }
+
+    // Decode fresh PNG poster off main thread so updates immediately render without stale Coil cache
+    val posterBitmap by produceState<Bitmap?>(initialValue = null, session.snapshotPath, posterRevision) {
+        val path = session.snapshotPath
+        value = if (!path.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(path)
+                    if (f.exists() && f.length() > 0L) BitmapFactory.decodeFile(f.absolutePath) else null
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    // Configure full interactive osmdroid route map with mode-coded polyline & markers
+    LaunchedEffect(mapViewRef, selectedTab, session.id, session.routePoints, session.stops) {
         val mv = mapViewRef ?: return@LaunchedEffect
         mv.overlays.clear()
 
-        if (session.routePoints.size >= 2) {
-            val casing = Polyline(mv).apply {
-                setPoints(session.routePoints.map { GeoPoint(it.latitude, it.longitude) })
-                outlinePaint.color = AndroidColor.WHITE
-                outlinePaint.strokeWidth = 15f
-                outlinePaint.strokeCap = Paint.Cap.ROUND
-                outlinePaint.strokeJoin = Paint.Join.ROUND
+        val pts = session.routePoints
+        if (pts.size >= 2) {
+            // Subtle dark casing for crisp outdoor visibility
+            mv.overlays.add(
+                Polyline(mv).apply {
+                    setPoints(pts.map { GeoPoint(it.latitude, it.longitude) })
+                    outlinePaint.color = AndroidColor.parseColor("#0F172A")
+                    outlinePaint.strokeWidth = 14f
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                }
+            )
+            // Mode-coded route segments (WALK amber, TRANSIT sky blue, HALT coral)
+            var segStart = 0
+            while (segStart < pts.size - 1) {
+                val segMode = pts[segStart + 1].mode
+                var segEnd = segStart + 1
+                while (segEnd < pts.size - 1 && pts[segEnd + 1].mode == segMode) {
+                    segEnd += 1
+                }
+                val segColor = when (segMode) {
+                    "TRANSIT" -> AndroidColor.parseColor("#38BDF8")
+                    "HALT" -> AndroidColor.parseColor("#FB7185")
+                    else -> AndroidColor.parseColor("#F5B041")
+                }
+                mv.overlays.add(
+                    Polyline(mv).apply {
+                        setPoints(pts.subList(segStart, segEnd + 1).map { GeoPoint(it.latitude, it.longitude) })
+                        outlinePaint.color = segColor
+                        outlinePaint.strokeWidth = 8.5f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = Paint.Join.ROUND
+                    }
+                )
+                segStart = segEnd
             }
-            val line = Polyline(mv).apply {
-                setPoints(session.routePoints.map { GeoPoint(it.latitude, it.longitude) })
-                outlinePaint.color = AndroidColor.parseColor("#8C6A3F")
-                outlinePaint.strokeWidth = 9f
-                outlinePaint.strokeCap = Paint.Cap.ROUND
-                outlinePaint.strokeJoin = Paint.Join.ROUND
-            }
-            mv.overlays.add(casing)
-            mv.overlays.add(line)
         }
 
-        // Numbered Bronze Auto-Stop Pins & Blue Manual Memory Pins
+        // Stop pins (AUTO bronze numbered, MANUAL blue pin, PAUSE coral P)
         var autoIdx = 1
         session.stops.forEach { stop ->
-            val isManual = stop.kind == WalkStopKind.MANUAL
-            val color = if (isManual) AndroidColor.parseColor("#2563EB") else AndroidColor.parseColor("#8C6A3F")
-            val lbl = if (isManual) "★" else "${autoIdx++}"
-            val stayMin = (stop.durationSec / 60L).coerceAtLeast(1L)
+            val (color, lbl) = when (stop.kind) {
+                WalkStopKind.MANUAL -> AndroidColor.parseColor("#2563EB") to "★"
+                WalkStopKind.PAUSE -> AndroidColor.parseColor("#FB7185") to "P"
+                WalkStopKind.AUTO -> AndroidColor.parseColor("#8C6A3F") to "${autoIdx++}"
+            }
             val snip = buildString {
                 append(DateFormatters.time(stop.arrivedAt))
-                if (stop.durationSec >= 60L) append(" • $stayMin ${s.walkMinStaySuffix}")
+                if (stop.durationSec >= 5L) {
+                    append(" • ")
+                    append(WalkRecapGenerator.formatCompactDuration(stop.durationSec, s.isBangla))
+                }
                 if (stop.note.isNotBlank()) append("\n${stop.note}")
             }
-            val marker = Marker(mv).apply {
-                position = GeoPoint(stop.latitude, stop.longitude)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                title = stop.placeName
-                snippet = snip
-                icon = createWalkMarkerDrawable(color, lbl)
-            }
-            mv.overlays.add(marker)
+            mv.overlays.add(
+                Marker(mv).apply {
+                    position = GeoPoint(stop.latitude, stop.longitude)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    title = stop.placeName
+                    snippet = snip
+                    icon = createWalkMarkerDrawable(color, lbl)
+                }
+            )
         }
 
         // Start Pin (Forest Green)
-        session.routePoints.firstOrNull()?.let { start ->
+        pts.firstOrNull()?.let { start ->
             mv.overlays.add(
                 Marker(mv).apply {
                     position = GeoPoint(start.latitude, start.longitude)
@@ -181,9 +248,9 @@ fun WalkSummaryScreen(
             )
         }
 
-        // Finish Pin (Terracotta / Gold)
-        if (session.routePoints.size >= 2) {
-            val end = session.routePoints.last()
+        // Finish Pin (Terracotta)
+        if (pts.size >= 2) {
+            val end = pts.last()
             mv.overlays.add(
                 Marker(mv).apply {
                     position = GeoPoint(end.latitude, end.longitude)
@@ -195,7 +262,7 @@ fun WalkSummaryScreen(
         }
 
         val allPts = buildList {
-            session.routePoints.forEach { add(GeoPoint(it.latitude, it.longitude)) }
+            pts.forEach { add(GeoPoint(it.latitude, it.longitude)) }
             session.stops.forEach { add(GeoPoint(it.latitude, it.longitude)) }
         }
         if (allPts.size == 1) {
@@ -268,34 +335,253 @@ fun WalkSummaryScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Full Interactive Route Map Card
+            // Segmented Tab Switcher: Recap Poster (PNG) | Interactive Map
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.subtleSurface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
-                        .border(1.dp, palette.hairline, RoundedCornerShape(18.dp))
-                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, palette.hairline, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            MapView(ctx).apply {
-                                setTileSource(TileSourceFactory.MAPNIK)
-                                setMultiTouchControls(true)
-                                controller.setZoom(16.0)
-                                val fallback = session.routePoints.firstOrNull()?.let { GeoPoint(it.latitude, it.longitude) }
-                                    ?: GeoPoint(LocationHelper.DHAKA_DEFAULT_LAT, LocationHelper.DHAKA_DEFAULT_LON)
-                                controller.setCenter(fallback)
-                                mapViewRef = this
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        RecapTabButton(
+                            label = s.walkTabPoster,
+                            icon = Icons.Outlined.Image,
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("walk_tab_poster")
+                        )
+                        RecapTabButton(
+                            label = s.walkTabMap,
+                            icon = Icons.Outlined.Map,
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("walk_tab_map")
+                        )
+                    }
+                }
+            }
+
+            // Tab 0: Dark Travel Recap PNG Poster
+            if (selectedTab == 0) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 5f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF0B0F14))
+                            .border(1.dp, Color(0xFF2B3441), RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = posterBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = s.walkTabPoster,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (!isGeneratingRecap) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Image,
+                                    contentDescription = null,
+                                    tint = Color(0xFF8B96A6),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = s.walkGeneratingRecap,
+                                    fontFamily = s.uiFont(InterFontFamily),
+                                    fontSize = 13.sp,
+                                    color = Color(0xFFC9D1D9),
+                                    textAlign = TextAlign.Center
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+
+                        if (isGeneratingRecap) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xB80B0F14)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = WalkColorAmber,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    Text(
+                                        text = s.walkGeneratingRecap,
+                                        fontFamily = s.uiFont(InterFontFamily),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFF4F7FB),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (session.routePoints.size >= 2) {
+                    item {
+                        Text(
+                            text = s.walkRecapPosterHint,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+            } else {
+                // Tab 1: Full Interactive Mode-Colored Route Map
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(330.dp)
+                            .border(1.dp, palette.hairline, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                MapView(ctx).apply {
+                                    setTileSource(TileSourceFactory.MAPNIK)
+                                    setMultiTouchControls(true)
+                                    val firstPt = session.routePoints.firstOrNull()
+                                    if (firstPt != null) {
+                                        controller.setZoom(16.0)
+                                        controller.setCenter(GeoPoint(firstPt.latitude, firstPt.longitude))
+                                    } else {
+                                        controller.setZoom(LocationHelper.BD_OVERVIEW_ZOOM)
+                                        controller.setCenter(GeoPoint(LocationHelper.BD_CENTER_LAT, LocationHelper.BD_CENTER_LON))
+                                    }
+                                    mapViewRef = this
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WalkSummaryLegendDot(WalkColorStart, s.walkStartPinLabel)
+                        WalkSummaryLegendDot(WalkColorAutoStop, s.walkAutoStopLabel)
+                        WalkSummaryLegendDot(WalkColorManualPin, s.walkManualPinBadge)
+                        WalkSummaryLegendDot(WalkColorCoral, s.walkPauseStopBadge)
+                        WalkSummaryLegendDot(WalkColorFinish, s.walkFinishPinLabel)
+                    }
+                }
+
+                if (session.routePoints.isNotEmpty()) {
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                val tileBmp = mapViewRef?.let { captureMapTilesOnly(it) }
+                                onRegenerateRecap(session, tileBmp)
+                                selectedTab = 0
+                            },
+                            enabled = !isGeneratingRecap,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("walk_refresh_poster_button")
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = s.walkRefreshPosterBtn,
+                                fontFamily = s.uiFont(InterFontFamily),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Share PNG Poster & Share PDF Report buttons
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onSharePosterPng(session) },
+                        enabled = !isGeneratingRecap,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF161B22),
+                            contentColor = Color(0xFFF4F7FB)
+                        ),
+                        shape = RoundedCornerShape(13.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("walk_share_png_button")
+                    ) {
+                        Icon(Icons.Outlined.Image, contentDescription = null, tint = WalkColorAmber, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = s.walkSharePngBtn,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onSharePdfReport(session) },
+                        enabled = !isGeneratingRecap,
+                        shape = RoundedCornerShape(13.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("walk_share_pdf_button")
+                    ) {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = s.walkSharePdfBtn,
+                            fontFamily = s.uiFont(InterFontFamily),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -320,97 +606,15 @@ fun WalkSummaryScreen(
                 }
             }
 
-            // Marker Legend
+            // Mode breakdown bar + 2×3 recap stat grid
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LegendDot(Color(0xFF2E6F4E), s.walkStartPinLabel)
-                    LegendDot(Color(0xFF8C6A3F), s.walkAutoStopLabel)
-                    LegendDot(Color(0xFF2563EB), s.walkManualPinBadge)
-                    LegendDot(Color(0xFFB85A3A), s.walkFinishPinLabel)
-                }
-            }
-
-            // Summary Stat Strip
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, palette.hairline, RoundedCornerShape(16.dp))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SummaryStatCell(
-                                label = s.walkStepsLabel,
-                                value = numFmt.format(session.steps),
-                                icon = Icons.Outlined.Explore,
-                                modifier = Modifier.weight(1f)
-                            )
-                            SummaryStatCell(
-                                label = s.walkDistanceLabel,
-                                value = "${"%.2f".format(Locale.US, session.distanceKm)} km",
-                                icon = Icons.Outlined.Straighten,
-                                modifier = Modifier.weight(1f)
-                            )
-                            SummaryStatCell(
-                                label = s.walkTimeLabel,
-                                value = FieldWalkTrackingService.formatWalkDuration(session.durationSec),
-                                icon = Icons.Outlined.Schedule,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SummaryStatCell(
-                                label = s.walkStopsLabel,
-                                value = "${session.stops.size}",
-                                icon = Icons.Outlined.Place,
-                                modifier = Modifier.weight(1f)
-                            )
-                            SummaryStatCell(
-                                label = s.walkCaloriesLabel,
-                                value = "${session.calories} kcal",
-                                icon = Icons.Outlined.LocalFireDepartment,
-                                modifier = Modifier.weight(1f)
-                            )
-                            SummaryStatCell(
-                                label = s.walkPaceLabel,
-                                value = FieldWalkTrackingService.formatPace(session.avgPaceMinPerKm),
-                                icon = Icons.Outlined.Flag,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+                WalkModeBreakdownCard(session = session)
             }
 
             // One-Tap Add to Journal / LFE Day CTA
             item {
                 Button(
-                    onClick = {
-                        // Capture live rendered osmdroid MapView with real tiles & pins before opening export sheet
-                        val mv = mapViewRef
-                        if (mv != null && session.routePoints.isNotEmpty()) {
-                            scope.launch {
-                                WalkSnapshotGenerator.captureMapViewSnapshot(context, mv, session)
-                                    .onSuccess { path -> onSnapshotCaptured(session.id, path) }
-                            }
-                        }
-                        showExportSheet = true
-                    },
+                    onClick = { showExportSheet = true },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -429,21 +633,35 @@ fun WalkSummaryScreen(
                 }
             }
 
-            // Chronological Stops List
-            if (session.stops.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "${s.walkStopsLabel} (${session.stops.size})",
-                        fontFamily = s.uiFont(LoraFontFamily),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                itemsIndexed(session.stops, key = { _, st -> st.id }) { idx, stop ->
-                    WalkStopRow(index = idx + 1, stop = stop)
-                }
+            // Chronological Halt & Timeline Log (Start → Stops → Finish)
+            item {
+                Text(
+                    text = "${s.walkTimelineTitle} (${session.stops.size})",
+                    fontFamily = s.uiFont(LoraFontFamily),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            item {
+                WalkEndpointTimelineRow(
+                    isStart = true,
+                    placeName = session.startPlaceName,
+                    timestamp = session.startedAt,
+                    subtitleExtra = "0 ${s.walkStepsUnit}"
+                )
+            }
+            itemsIndexed(session.stops, key = { _, st -> st.id }) { idx, stop ->
+                WalkStopTimelineRow(index = idx + 1, stop = stop)
+            }
+            item {
+                WalkEndpointTimelineRow(
+                    isStart = false,
+                    placeName = session.endPlaceName,
+                    timestamp = session.endedAt,
+                    subtitleExtra = "${numFmt.format(session.steps)} ${s.walkStepsUnit} • ${"%.2f".format(Locale.US, session.distanceKm)} km"
+                )
             }
         }
     }
@@ -471,7 +689,6 @@ fun WalkSummaryScreen(
                 )
                 HorizontalDivider(color = palette.hairline)
 
-                // Notebooks section
                 Text(
                     text = s.walkExportNotebook,
                     fontFamily = s.uiFont(InterFontFamily),
@@ -483,7 +700,7 @@ fun WalkSummaryScreen(
                     Text(s.walkNoNotebooksHint, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     notebooks.take(4).forEach { nb ->
-                        ExportOptionRow(
+                        WalkExportOptionRow(
                             icon = Icons.Outlined.AutoStories,
                             title = nb.title,
                             subtitle = nb.subtitle.ifBlank { "${nb.entryCount} ${if (nb.entryCount == 1) s.entrySingular else s.entryPlural}" },
@@ -495,7 +712,6 @@ fun WalkSummaryScreen(
                     }
                 }
 
-                // Journal Trees section
                 Text(
                     text = s.walkExportJourney,
                     fontFamily = s.uiFont(InterFontFamily),
@@ -508,7 +724,7 @@ fun WalkSummaryScreen(
                     Text(s.walkNoJourneysHint, fontFamily = s.uiFont(InterFontFamily), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     journeys.take(3).forEach { j ->
-                        ExportOptionRow(
+                        WalkExportOptionRow(
                             icon = Icons.Outlined.AltRoute,
                             title = j.title,
                             subtitle = j.subtitle.ifBlank { "${j.nodes.size} ${if (j.nodes.size == 1) s.stopsSingular else s.stopsPlural}" },
@@ -520,7 +736,6 @@ fun WalkSummaryScreen(
                     }
                 }
 
-                // Today's LFE 201 session
                 Text(
                     text = s.walkExportLfeDay,
                     fontFamily = s.uiFont(InterFontFamily),
@@ -536,7 +751,7 @@ fun WalkSummaryScreen(
                     val targetSession = liveStatus.activeSession
                         ?: fieldSessions.firstOrNull { it.dayNumber == liveStatus.currentDayNumber }
                         ?: fieldSessions.first()
-                    ExportOptionRow(
+                    WalkExportOptionRow(
                         icon = Icons.Outlined.Explore,
                         title = "Day ${targetSession.dayNumber} • ${targetSession.title}",
                         subtitle = "${targetSession.dayLabel} • ${targetSession.timeRangeLabel}",
@@ -607,151 +822,37 @@ fun WalkSummaryScreen(
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
-    val s = LocalAppStrings.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
-        Text(
-            text = label,
-            fontFamily = s.uiFont(InterFontFamily),
-            fontSize = 10.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun SummaryStatCell(
+private fun RecapTabButton(
     label: String,
-    value: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJournalPalette.current
     val s = LocalAppStrings.current
-    Column(
+    val bg = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
+    val fg = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
         modifier = modifier
+            .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(palette.subtleSurface)
-            .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
-            .padding(vertical = 9.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
-        Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(15.dp))
-        Text(
-            text = value,
-            fontFamily = InterFontFamily,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
         Text(
             text = label,
             fontFamily = s.uiFont(InterFontFamily),
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun WalkStopRow(index: Int, stop: WalkStop) {
-    val palette = LocalJournalPalette.current
-    val s = LocalAppStrings.current
-    val isManual = stop.kind == WalkStopKind.MANUAL
-    val badgeColor = if (isManual) Color(0xFF2563EB) else Color(0xFF8C6A3F)
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(badgeColor),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isManual) {
-                    Icon(Icons.Outlined.PushPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                } else {
-                    Text("$index", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stop.placeName,
-                    fontFamily = fontForText(stop.placeName, LoraFontFamily),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val stayMin = (stop.durationSec / 60L).coerceAtLeast(1L)
-                val sub = buildString {
-                    append(if (isManual) s.walkManualPinBadge else s.walkAutoStopLabel)
-                    append(" • ")
-                    append(DateFormatters.time(stop.arrivedAt))
-                    if (stop.durationSec >= 60L) append(" • $stayMin ${s.walkMinStaySuffix}")
-                }
-                Text(
-                    text = sub,
-                    fontFamily = s.uiFont(InterFontFamily),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (stop.note.isNotBlank()) {
-                    Text(
-                        text = stop.note,
-                        fontFamily = fontForText(stop.note, InterFontFamily),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExportOptionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    val palette = LocalJournalPalette.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = palette.subtleSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontFamily = fontForText(title, LoraFontFamily), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, fontFamily = InterFontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
     }
 }

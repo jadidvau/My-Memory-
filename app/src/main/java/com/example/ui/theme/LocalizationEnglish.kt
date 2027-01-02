@@ -306,6 +306,26 @@ val EnglishStrings = AppStrings(
         walkDiscardBtn = "Discard",
         walkStepsUnit = "steps",
         walkRenameTitle = "Rename Walk",
-        walkNoRouteGpsNote = "Recorded indoors without GPS fixes. Total steps and stride distance were saved."
+        walkNoRouteGpsNote = "Recorded indoors without GPS fixes. Total steps and stride distance were saved.",
+        walkTabPoster = "Recap Poster",
+        walkTabMap = "Interactive Map",
+        walkSharePngBtn = "Share PNG Poster",
+        walkSharePdfBtn = "Share PDF Report",
+        walkGeneratingRecap = "Generating your recap map & PDF…",
+        walkPauseStopBadge = "Pause Halt",
+        walkMovingLabel = "Moving",
+        walkHaltLabel = "Halt",
+        walkTransitLabel = "Transit",
+        walkFarthestLabel = "Farthest Point",
+        walkLongestHaltLabel = "Longest Halt",
+        walkTotalHaltLabel = "Total Halt Time",
+        walkStartToEndLabel = "Start → End",
+        walkRefreshPosterBtn = "Update Poster with Live Map",
+        walkShareFailedMsg = "Could not share file. Please try regenerating.",
+        walkRecapPosterHint = "Switch to Interactive Map to load live tiles, then refresh for a real-map dark poster.",
+        walkTimelineTitle = "Halt & Timeline Log",
+        walkRecapReadyMsg = "Recap poster & PDF report ready!",
+        walkPdfMissingNote = "PDF report will be built automatically.",
+        walkDistrictsPassedLabel = "Districts / Areas Passed"
     )
 )

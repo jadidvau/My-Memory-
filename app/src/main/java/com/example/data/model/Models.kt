@@ -358,7 +358,8 @@ data class FieldSession(
 
 enum class WalkStopKind {
     AUTO,
-    MANUAL;
+    MANUAL,
+    PAUSE;
 
     companion object {
         fun fromName(raw: String): WalkStopKind {
@@ -371,7 +372,9 @@ data class WalkPoint(
     val latitude: Double,
     val longitude: Double,
     val timestamp: Long,
-    val accuracy: Float = 0f
+    val accuracy: Float = 0f,
+    val speedMps: Float = 0f,
+    val mode: String = "WALK" // "WALK", "HALT", "TRANSIT"
 )
 
 data class WalkStop(
@@ -383,7 +386,9 @@ data class WalkStop(
     val arrivedAt: Long,
     val departedAt: Long = arrivedAt,
     val durationSec: Long = 0L,
-    val note: String = ""
+    val note: String = "",
+    val stepsAtStop: Int = 0,
+    val distanceKmAtStop: Double = 0.0
 )
 
 data class WalkSession(
@@ -399,7 +404,18 @@ data class WalkSession(
     val stops: List<WalkStop> = emptyList(),
     val snapshotPath: String? = null,
     val sensorSource: String = "STEP_COUNTER",
-    val avgPaceMinPerKm: Double = 0.0
-)
+    val avgPaceMinPerKm: Double = 0.0,
+    val startPlaceName: String = "",
+    val endPlaceName: String = "",
+    val totalHaltSec: Long = 0L,
+    val farthestDistanceKm: Double = 0.0,
+    val farthestPlaceName: String = "",
+    val pdfPath: String? = null,
+    val districtsVisited: List<String> = emptyList()
+) {
+    val movingTimeSec: Long get() = (durationSec - totalHaltSec).coerceAtLeast(0L)
+    val longestHaltStop: WalkStop? get() = stops.maxByOrNull { it.durationSec }
+    val haltsOverOneMinuteCount: Int get() = stops.count { it.durationSec >= 60L }
+}
 
 

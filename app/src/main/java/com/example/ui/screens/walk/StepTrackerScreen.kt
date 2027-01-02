@@ -700,12 +700,17 @@ fun StepTrackerScreen(
                             MapView(ctx).apply {
                                 setTileSource(TileSourceFactory.MAPNIK)
                                 setMultiTouchControls(true)
-                                controller.setZoom(16.5)
                                 val startCenter = trackingState.currentLocation ?: trackingState.routePoints.lastOrNull()
-                                controller.setCenter(
-                                    if (startCenter != null) GeoPoint(startCenter.latitude, startCenter.longitude)
-                                    else GeoPoint(LocationHelper.DHAKA_DEFAULT_LAT, LocationHelper.DHAKA_DEFAULT_LON)
-                                )
+                                if (startCenter != null) {
+                                    controller.setZoom(16.5)
+                                    controller.setCenter(GeoPoint(startCenter.latitude, startCenter.longitude))
+                                } else {
+                                    controller.setZoom(LocationHelper.BD_OVERVIEW_ZOOM)
+                                    controller.setCenter(GeoPoint(LocationHelper.BD_CENTER_LAT, LocationHelper.BD_CENTER_LON))
+                                    post {
+                                        runCatching { zoomToBoundingBox(LocationHelper.BANGLADESH_BOUNDS, false, 24) }
+                                    }
+                                }
                                 miniMapRef = this
                             }
                         },

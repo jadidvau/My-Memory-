@@ -817,8 +817,8 @@ fun SessionCaptureSheet(
     if (showMapPicker) {
         LocationPickerDialog(
             initialName = locationName,
-            initialLat = latitude ?: 23.8103,
-            initialLon = longitude ?: 90.4125,
+            initialLat = latitude,
+            initialLon = longitude,
             onDismiss = { showMapPicker = false },
             onConfirm = { name, lat, lon ->
                 locationName = name

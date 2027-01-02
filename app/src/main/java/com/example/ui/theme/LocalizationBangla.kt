@@ -306,6 +306,26 @@ val BanglaStrings = AppStrings(
         walkDiscardBtn = "বাতিল করুন",
         walkStepsUnit = "পদক্ষেপ",
         walkRenameTitle = "নাম পরিবর্তন করুন",
-        walkNoRouteGpsNote = "GPS ছাড়া ইনডোরে রেকর্ড করা হয়েছে। মোট পদক্ষেপ ও আনুমানিক দূরত্ব সংরক্ষিত আছে।"
+        walkNoRouteGpsNote = "GPS ছাড়া ইনডোরে রেকর্ড করা হয়েছে। মোট পদক্ষেপ ও আনুমানিক দূরত্ব সংরক্ষিত আছে।",
+        walkTabPoster = "রিক্যাপ পোস্টার",
+        walkTabMap = "ইন্টারেক্টিভ ম্যাপ",
+        walkSharePngBtn = "PNG পোস্টার শেয়ার",
+        walkSharePdfBtn = "PDF রিপোর্ট শেয়ার",
+        walkGeneratingRecap = "রিক্যাপ ম্যাপ ও PDF তৈরি হচ্ছে…",
+        walkPauseStopBadge = "বিরতি স্টপ",
+        walkMovingLabel = "চলমান",
+        walkHaltLabel = "বিরতি",
+        walkTransitLabel = "যানবাহন",
+        walkFarthestLabel = "সর্বোচ্চ দূরত্ব",
+        walkLongestHaltLabel = "দীর্ঘতম বিরতি",
+        walkTotalHaltLabel = "মোট বিরতি সময়",
+        walkStartToEndLabel = "শুরু → শেষ",
+        walkRefreshPosterBtn = "লাইভ ম্যাপসহ পোস্টার আপডেট",
+        walkShareFailedMsg = "ফাইল শেয়ার করা যায়নি। পুনরায় তৈরি করে চেষ্টা করুন।",
+        walkRecapPosterHint = "লাইভ ম্যাপ টাইল লোড করতে ইন্টারেক্টিভ ম্যাপে যান, তারপর পোস্টার আপডেট করুন।",
+        walkTimelineTitle = "বিরতি ও টাইমলাইন লগ",
+        walkRecapReadyMsg = "রিক্যাপ পোস্টার ও PDF রিপোর্ট তৈরি!",
+        walkPdfMissingNote = "PDF রিপোর্ট স্বয়ংক্রিয়ভাবে তৈরি হবে।",
+        walkDistrictsPassedLabel = "অতিক্রান্ত জেলা / উপজেলা"
     )
 )

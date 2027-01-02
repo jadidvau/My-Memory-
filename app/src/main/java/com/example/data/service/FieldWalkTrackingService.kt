@@ -24,7 +24,9 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.PerfectMemoryDatabase
+import com.example.data.local.PreferencesManager
 import com.example.data.local.WalkSessionEntity
+import com.example.data.model.AppLanguage
 import com.example.data.model.WalkPoint
 import com.example.data.model.WalkSession
 import com.example.data.model.WalkStop
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,7 +75,8 @@ data class WalkTrackingState(
     val stops: List<WalkStop> = emptyList(),
     val sensorSource: String = "STEP_COUNTER",
     val gpsAccuracyMeters: Float? = null,
-    val isIndoorsEstimate: Boolean = false
+    val isIndoorsEstimate: Boolean = false,
+    val startPlaceName: String = ""
 ) {
     val totalDistanceKm: Double
         get() = maxOf(gpsDistanceKm, estimatedDistanceKm)
@@ -136,10 +140,13 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
     private var elapsedBeforePauseSec: Long = 0L
     private var resumeEpochMs: Long = 0L
 
-    // Auto-stop detection (25m radius for 2+ minutes)
+    // Auto-stop detection (25m radius for 60+ seconds) & pause halts
     private var dwellAnchorPoint: WalkPoint? = null
     private var dwellAnchorStartMs: Long = 0L
     private var activeAutoStopId: String? = null
+    private var pauseStartMs: Long = 0L
+    private var pauseAnchorPoint: WalkPoint? = null
+    private var startPlaceGeocoded: Boolean = false
 
     private var isFinishing = false
 
@@ -195,6 +202,9 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         dwellAnchorPoint = null
         dwellAnchorStartMs = 0L
         activeAutoStopId = null
+        pauseStartMs = 0L
+        pauseAnchorPoint = null
+        startPlaceGeocoded = false
 
         registerBestStepSensor()
 
@@ -217,9 +227,24 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         val current = FieldWalkTrackingStateHolder.state.value
         if (!current.isTracking || current.isPaused) return
 
+        val now = System.currentTimeMillis()
         accumulatedStepsBeforePause = current.steps
         elapsedBeforePauseSec = current.durationSec
         counterBaseline = null
+        pauseStartMs = now
+        pauseAnchorPoint = current.currentLocation ?: current.routePoints.lastOrNull()
+
+        // Finalize any open auto-dwell stop up to pause start so durations stay clean
+        activeAutoStopId?.let { stopId ->
+            val durSec = ((now - dwellAnchorStartMs) / 1000L).coerceAtLeast(0L)
+            FieldWalkTrackingStateHolder.update { st ->
+                st.copy(stops = st.stops.map {
+                    if (it.id == stopId) it.copy(departedAt = now, durationSec = durSec) else it
+                })
+            }
+            activeAutoStopId = null
+            dwellAnchorPoint = null
+        }
 
         unregisterStepSensors()
         stopLocationUpdates()
@@ -232,8 +257,13 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         val current = FieldWalkTrackingStateHolder.state.value
         if (!current.isTracking || !current.isPaused) return
 
-        resumeEpochMs = System.currentTimeMillis()
-        lastGpsMoveMs = resumeEpochMs
+        val now = System.currentTimeMillis()
+        recordPauseStopIfNeeded(now, current.steps, current.totalDistanceKm)
+        pauseStartMs = 0L
+        pauseAnchorPoint = null
+
+        resumeEpochMs = now
+        lastGpsMoveMs = now
         counterBaseline = null
         lastCounterSessionSteps = 0
 
@@ -244,24 +274,177 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         updateNotification(FieldWalkTrackingStateHolder.state.value)
     }
 
+    private fun recordPauseStopIfNeeded(endMs: Long, stepsNow: Int, distKmNow: Double) {
+        val pStart = pauseStartMs
+        if (pStart <= 0L) return
+        val durSec = ((endMs - pStart) / 1000L).coerceAtLeast(0L)
+        if (durSec < 5L) return
+        val pt = pauseAnchorPoint ?: return
+        val stopId = "pstop_${UUID.randomUUID().toString().take(8)}"
+        val stop = WalkStop(
+            id = stopId,
+            kind = WalkStopKind.PAUSE,
+            placeName = LocationHelper.formatCoords(pt.latitude, pt.longitude),
+            latitude = pt.latitude,
+            longitude = pt.longitude,
+            arrivedAt = pStart,
+            departedAt = endMs,
+            durationSec = durSec,
+            stepsAtStop = stepsNow,
+            distanceKmAtStop = distKmNow
+        )
+        FieldWalkTrackingStateHolder.update { st -> st.copy(stops = st.stops + stop) }
+        serviceScope.launch(Dispatchers.IO) {
+            val label = LocationHelper.reverseGeocodeSafe(applicationContext, pt.latitude, pt.longitude)
+            FieldWalkTrackingStateHolder.update { st ->
+                st.copy(stops = st.stops.map { if (it.id == stopId) it.copy(placeName = label) else it })
+            }
+        }
+    }
+
     private fun finishWalkSession() {
         if (isFinishing) return
         isFinishing = true
 
-        val finalState = FieldWalkTrackingStateHolder.state.value
         val endedAt = System.currentTimeMillis()
-
         timerJob?.cancel()
         unregisterStepSensors()
         stopLocationUpdates()
 
+        val preFinalState = FieldWalkTrackingStateHolder.state.value
+        // Finalize any open dwell stop or pause halt
+        if (preFinalState.isPaused && pauseStartMs > 0L) {
+            val pStart = pauseStartMs
+            val durSec = ((endedAt - pStart) / 1000L).coerceAtLeast(0L)
+            val anchor = pauseAnchorPoint
+            if (durSec >= 5L && anchor != null) {
+                val stopId = "pstop_${UUID.randomUUID().toString().take(8)}"
+                val pStop = WalkStop(
+                    id = stopId,
+                    kind = WalkStopKind.PAUSE,
+                    placeName = LocationHelper.formatCoords(anchor.latitude, anchor.longitude),
+                    latitude = anchor.latitude,
+                    longitude = anchor.longitude,
+                    arrivedAt = pStart,
+                    departedAt = endedAt,
+                    durationSec = durSec,
+                    stepsAtStop = preFinalState.steps,
+                    distanceKmAtStop = preFinalState.totalDistanceKm
+                )
+                FieldWalkTrackingStateHolder.update { st -> st.copy(stops = st.stops + pStop) }
+            }
+            pauseStartMs = 0L
+            pauseAnchorPoint = null
+        } else if (activeAutoStopId != null) {
+            val stopId = activeAutoStopId!!
+            val durSec = ((endedAt - dwellAnchorStartMs) / 1000L).coerceAtLeast(0L)
+            FieldWalkTrackingStateHolder.update { st ->
+                st.copy(stops = st.stops.map {
+                    if (it.id == stopId) it.copy(departedAt = endedAt, durationSec = durSec) else it
+                })
+            }
+            activeAutoStopId = null
+        }
+
+        val finalState = FieldWalkTrackingStateHolder.state.value
         if (finalState.isTracking && (finalState.steps > 0 || finalState.routePoints.isNotEmpty() || finalState.durationSec >= 5)) {
             serviceScope.launch(Dispatchers.IO) {
                 val id = "walk_${UUID.randomUUID().toString().take(8)}"
-                val defaultTitle = buildDefaultTitle(finalState.startedAt, finalState.stops)
+                val pts = finalState.routePoints
+                val firstPt = pts.firstOrNull()
+                val lastPt = pts.lastOrNull()
+
+                val isBangla = runCatching {
+                    PreferencesManager(applicationContext).settingsFlow.first().language == AppLanguage.BANGLA
+                }.getOrDefault(false)
+
+                val districtsSet = LinkedHashSet<String>()
+                fun addRegion(detail: com.example.data.service.ReverseGeoDetail?) {
+                    val region = detail?.regionLabel.orEmpty().trim()
+                    if (region.isNotBlank() && districtsSet.none { it.equals(region, ignoreCase = true) }) {
+                        districtsSet.add(region)
+                    }
+                }
+
+                val startDetail = if (firstPt != null) {
+                    LocationHelper.reverseGeocodeDetailed(applicationContext, firstPt.latitude, firstPt.longitude, isBangla)
+                } else null
+                addRegion(startDetail)
+                val resolvedStart = startDetail?.displayName?.takeIf { !LocationHelper.isRawCoordinates(it) }
+                    ?: finalState.startPlaceName.ifBlank { startDetail?.displayName.orEmpty() }
+
+                val endDetail = if (lastPt != null) {
+                    if (firstPt != null && LocationHelper.distanceMeters(firstPt.latitude, firstPt.longitude, lastPt.latitude, lastPt.longitude) < 35.0) {
+                        startDetail
+                    } else {
+                        LocationHelper.reverseGeocodeDetailed(applicationContext, lastPt.latitude, lastPt.longitude, isBangla)
+                    }
+                } else null
+                addRegion(endDetail)
+                val resolvedEnd = endDetail?.displayName ?: resolvedStart
+
+                // Reverse-geocode stops (and collect every district/upazila stopped at)
+                val resolvedStops = finalState.stops.sortedBy { it.arrivedAt }.map { st ->
+                    val detail = LocationHelper.reverseGeocodeDetailed(applicationContext, st.latitude, st.longitude, isBangla)
+                    addRegion(detail)
+                    if (LocationHelper.isRawCoordinates(st.placeName) || st.placeName.isBlank()) {
+                        st.copy(placeName = detail.displayName)
+                    } else st
+                }
+
+                // Sample intermediate waypoints along longer routes (> 2 km) to capture every district passed through
+                if (pts.size >= 4 && finalState.totalDistanceKm >= 2.0) {
+                    val sampleCount = minOf(6, pts.size - 2)
+                    for (sIdx in 1..sampleCount) {
+                        val ptIdx = ((sIdx.toFloat() / (sampleCount + 1)) * (pts.size - 1)).toInt().coerceIn(1, pts.size - 2)
+                        val sp = pts[ptIdx]
+                        val d = LocationHelper.reverseGeocodeDetailed(applicationContext, sp.latitude, sp.longitude, isBangla)
+                        addRegion(d)
+                    }
+                }
+
+                // Farthest point from Start
+                var farthestDistM = 0.0
+                var farthestLat: Double? = null
+                var farthestLon: Double? = null
+                if (firstPt != null) {
+                    pts.forEach { p ->
+                        val d = LocationHelper.distanceMeters(firstPt.latitude, firstPt.longitude, p.latitude, p.longitude)
+                        if (d > farthestDistM) {
+                            farthestDistM = d
+                            farthestLat = p.latitude
+                            farthestLon = p.longitude
+                        }
+                    }
+                    resolvedStops.forEach { st ->
+                        val d = LocationHelper.distanceMeters(firstPt.latitude, firstPt.longitude, st.latitude, st.longitude)
+                        if (d > farthestDistM) {
+                            farthestDistM = d
+                            farthestLat = st.latitude
+                            farthestLon = st.longitude
+                        }
+                    }
+                }
+                val farthestKm = farthestDistM / 1000.0
+                val farthestPlace = if (farthestLat != null && farthestLon != null && farthestDistM >= 20.0) {
+                    val fDetail = LocationHelper.reverseGeocodeDetailed(applicationContext, farthestLat!!, farthestLon!!, isBangla)
+                    addRegion(fDetail)
+                    fDetail.displayName
+                } else resolvedStart
+
+                val pauseHaltSec = resolvedStops
+                    .filter { it.kind == WalkStopKind.PAUSE }
+                    .sumOf { it.durationSec.coerceAtLeast(0L) }
+                val autoHaltSec = resolvedStops
+                    .filter { it.kind == WalkStopKind.AUTO }
+                    .sumOf { it.durationSec.coerceAtLeast(0L) }
+                val totalDuration = (finalState.durationSec + pauseHaltSec).coerceAtLeast(1L)
+                val totalHaltSec = (autoHaltSec + pauseHaltSec).coerceIn(0L, totalDuration)
+
+                val defaultTitle = buildDefaultTitle(finalState.startedAt, resolvedStops, resolvedStart)
                 val distKm = finalState.totalDistanceKm
-                val pace = if (distKm >= 0.05 && finalState.durationSec > 0) {
-                    (finalState.durationSec / 60.0) / distKm
+                val pace = if (distKm >= 0.05 && totalDuration > 0) {
+                    (totalDuration / 60.0) / distKm
                 } else 0.0
 
                 val session = WalkSession(
@@ -269,23 +452,38 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                     title = defaultTitle,
                     steps = finalState.steps,
                     distanceKm = distKm,
-                    durationSec = finalState.durationSec.coerceAtLeast(1L),
+                    durationSec = totalDuration,
                     calories = finalState.calories,
                     startedAt = finalState.startedAt.takeIf { it > 0L } ?: endedAt,
                     endedAt = endedAt,
-                    routePoints = finalState.routePoints,
-                    stops = finalState.stops,
+                    routePoints = pts,
+                    stops = resolvedStops,
                     snapshotPath = null,
                     sensorSource = finalState.sensorSource,
-                    avgPaceMinPerKm = pace
+                    avgPaceMinPerKm = pace,
+                    startPlaceName = resolvedStart,
+                    endPlaceName = resolvedEnd,
+                    totalHaltSec = totalHaltSec,
+                    farthestDistanceKm = farthestKm,
+                    farthestPlaceName = farthestPlace,
+                    pdfPath = null,
+                    districtsVisited = districtsSet.toList()
                 )
 
-                // Generate crisp offline editorial map snapshot immediately so journal export always has an image
-                val snapshotPath = WalkSnapshotGenerator.renderEditorialMapSnapshot(
+                val posterPath = WalkRecapGenerator.generateDarkPosterPng(
                     context = applicationContext,
-                    session = session
+                    session = session,
+                    isBangla = isBangla
                 ).getOrNull()
-                val enriched = session.copy(snapshotPath = snapshotPath)
+
+                val pdfPath = WalkRecapGenerator.generateWalkPdfReport(
+                    context = applicationContext,
+                    session = session,
+                    posterPath = posterPath,
+                    isBangla = isBangla
+                ).getOrNull()
+
+                val enriched = session.copy(snapshotPath = posterPath, pdfPath = pdfPath)
 
                 val db = PerfectMemoryDatabase.getInstance(applicationContext)
                 db.walkSessionDao().upsert(enriched.toEntity())
@@ -329,7 +527,9 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
             arrivedAt = now,
             departedAt = now,
             durationSec = 0L,
-            note = note.trim()
+            note = note.trim(),
+            stepsAtStop = current.steps,
+            distanceKmAtStop = current.totalDistanceKm
         )
         FieldWalkTrackingStateHolder.update { it.copy(stops = it.stops + newStop) }
 
@@ -510,17 +710,40 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
 
         val now = System.currentTimeMillis()
         lastGpsFixMs = now
+        val lastPt = current.routePoints.lastOrNull()
+        val movedMeters = if (lastPt != null) {
+            LocationHelper.distanceMeters(lastPt.latitude, lastPt.longitude, loc.latitude, loc.longitude)
+        } else 999.0
+        val dtSec = if (lastPt != null) ((now - lastPt.timestamp) / 1000.0).coerceAtLeast(0.0) else 0.0
+        val computedSpeedMps = when {
+            loc.hasSpeed() && loc.speed >= 0f && loc.speed < 45f -> loc.speed
+            lastPt != null && dtSec > 0.5 && movedMeters < 500.0 -> (movedMeters / dtSec).toFloat()
+            else -> 0f
+        }
+        val mode = when {
+            computedSpeedMps >= 2.22f -> "TRANSIT" // > 8 km/h
+            activeAutoStopId != null || (lastPt != null && movedMeters < MIN_JITTER_METERS && dtSec >= 10.0) -> "HALT"
+            else -> "WALK"
+        }
+
         val newPt = WalkPoint(
             latitude = loc.latitude,
             longitude = loc.longitude,
             timestamp = now,
-            accuracy = if (loc.hasAccuracy()) loc.accuracy else 0f
+            accuracy = if (loc.hasAccuracy()) loc.accuracy else 0f,
+            speedMps = computedSpeedMps,
+            mode = mode
         )
 
-        val lastPt = current.routePoints.lastOrNull()
-        val movedMeters = if (lastPt != null) {
-            LocationHelper.distanceMeters(lastPt.latitude, lastPt.longitude, newPt.latitude, newPt.longitude)
-        } else 999.0
+        if (!startPlaceGeocoded) {
+            startPlaceGeocoded = true
+            serviceScope.launch(Dispatchers.IO) {
+                val label = LocationHelper.reverseGeocodeSafe(applicationContext, newPt.latitude, newPt.longitude)
+                FieldWalkTrackingStateHolder.update { st ->
+                    if (st.startPlaceName.isBlank()) st.copy(startPlaceName = label) else st
+                }
+            }
+        }
 
         // Always update current dot & accuracy, but filter tiny jitter (< 3m) from polyline
         if (lastPt == null || movedMeters >= MIN_JITTER_METERS) {
@@ -609,6 +832,7 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         } else {
             val stopId = "astop_${UUID.randomUUID().toString().take(8)}"
             activeAutoStopId = stopId
+            val snapState = FieldWalkTrackingStateHolder.state.value
             val stop = WalkStop(
                 id = stopId,
                 kind = WalkStopKind.AUTO,
@@ -617,7 +841,9 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                 longitude = anchor.longitude,
                 arrivedAt = dwellAnchorStartMs,
                 departedAt = nowMs,
-                durationSec = durSec
+                durationSec = durSec,
+                stepsAtStop = snapState.steps,
+                distanceKmAtStop = snapState.totalDistanceKm
             )
             FieldWalkTrackingStateHolder.update { st -> st.copy(stops = st.stops + stop) }
             serviceScope.launch(Dispatchers.IO) {
@@ -776,7 +1002,7 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
             .build()
     }
 
-    private fun buildDefaultTitle(startedAt: Long, stops: List<WalkStop>): String {
+    private fun buildDefaultTitle(startedAt: Long, stops: List<WalkStop>, startPlace: String = ""): String {
         val hour = java.util.Calendar.getInstance().apply { timeInMillis = startedAt }.get(java.util.Calendar.HOUR_OF_DAY)
         val part = when {
             hour < 11 -> "Morning Walk"
@@ -784,7 +1010,8 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
             hour < 19 -> "Evening Walk"
             else -> "Night Walk"
         }
-        val firstNamed = stops.firstOrNull { it.placeName.isNotBlank() && !it.placeName.contains(",") }?.placeName
+        val firstNamed = startPlace.takeIf { it.isNotBlank() && !it.matches(Regex("^-?\\d+\\.\\d+,\\s*-?\\d+\\.\\d+$")) }?.substringBefore(",")
+            ?: stops.firstOrNull { it.placeName.isNotBlank() && !it.placeName.contains(",") }?.placeName
             ?: stops.firstOrNull()?.placeName?.substringBefore(",")
         return if (!firstNamed.isNullOrBlank()) "$part • $firstNamed" else part
     }
@@ -816,7 +1043,7 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
         private const val MAX_ACCEPTABLE_ACCURACY_M = 25f
         private const val MIN_JITTER_METERS = 3.0
         private const val STOP_RADIUS_METERS = 25.0
-        private const val STOP_DWELL_THRESHOLD_MS = 120_000L // 2 minutes
+        private const val STOP_DWELL_THRESHOLD_MS = 60_000L // 60 seconds
 
         fun start(context: Context) {
             val intent = Intent(context, FieldWalkTrackingService::class.java).apply { action = ACTION_START }
@@ -875,6 +1102,8 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                         put("lon", p.longitude)
                         put("ts", p.timestamp)
                         put("acc", p.accuracy.toDouble())
+                        put("spd", p.speedMps.toDouble())
+                        put("mode", p.mode)
                     }
                 )
             }
@@ -893,7 +1122,9 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                                 latitude = o.optDouble("lat", 0.0),
                                 longitude = o.optDouble("lon", 0.0),
                                 timestamp = o.optLong("ts", 0L),
-                                accuracy = o.optDouble("acc", 0.0).toFloat()
+                                accuracy = o.optDouble("acc", 0.0).toFloat(),
+                                speedMps = o.optDouble("spd", 0.0).toFloat(),
+                                mode = o.optString("mode", "WALK").ifBlank { "WALK" }
                             )
                         )
                     }
@@ -917,6 +1148,8 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                         put("dep", st.departedAt)
                         put("dur", st.durationSec)
                         put("note", st.note)
+                        put("stp", st.stepsAtStop)
+                        put("dst", st.distanceKmAtStop)
                     }
                 )
             }
@@ -940,7 +1173,9 @@ class FieldWalkTrackingService : Service(), SensorEventListener {
                                 arrivedAt = o.optLong("arr", 0L),
                                 departedAt = o.optLong("dep", 0L),
                                 durationSec = o.optLong("dur", 0L),
-                                note = o.optString("note", "")
+                                note = o.optString("note", ""),
+                                stepsAtStop = o.optInt("stp", 0),
+                                distanceKmAtStop = o.optDouble("dst", 0.0)
                             )
                         )
                     }
@@ -965,7 +1200,14 @@ fun WalkSession.toEntity(): WalkSessionEntity = WalkSessionEntity(
     stopsJson = FieldWalkTrackingService.encodeStopsJson(stops),
     snapshotPath = snapshotPath,
     sensorSource = sensorSource,
-    avgPaceMinPerKm = avgPaceMinPerKm
+    avgPaceMinPerKm = avgPaceMinPerKm,
+    startPlaceName = startPlaceName,
+    endPlaceName = endPlaceName,
+    totalHaltSec = totalHaltSec,
+    farthestDistanceKm = farthestDistanceKm,
+    farthestPlaceName = farthestPlaceName,
+    pdfPath = pdfPath,
+    districtsVisitedCsv = districtsVisited.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("|")
 )
 
 fun WalkSessionEntity.toDomain(): WalkSession = WalkSession(
@@ -981,5 +1223,12 @@ fun WalkSessionEntity.toDomain(): WalkSession = WalkSession(
     stops = FieldWalkTrackingService.decodeStopsJson(stopsJson),
     snapshotPath = snapshotPath,
     sensorSource = sensorSource,
-    avgPaceMinPerKm = avgPaceMinPerKm
+    avgPaceMinPerKm = avgPaceMinPerKm,
+    startPlaceName = startPlaceName,
+    endPlaceName = endPlaceName,
+    totalHaltSec = totalHaltSec,
+    farthestDistanceKm = farthestDistanceKm,
+    farthestPlaceName = farthestPlaceName,
+    pdfPath = pdfPath,
+    districtsVisited = if (districtsVisitedCsv.isBlank()) emptyList() else districtsVisitedCsv.split("|").map { it.trim() }.filter { it.isNotEmpty() }
 )

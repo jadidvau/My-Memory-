@@ -50,18 +50,21 @@ object MapSearchService {
             val encoded = URLEncoder.encode(trimmed, "UTF-8")
             val countryParam = if (preferBangladesh) "&countrycodes=bd" else ""
             val viewboxParam = if (biasLat != null && biasLon != null) {
-                val delta = 0.65
-                val left = "%.4f".format(java.util.Locale.US, biasLon - delta)
-                val right = "%.4f".format(java.util.Locale.US, biasLon + delta)
-                val top = "%.4f".format(java.util.Locale.US, biasLat + delta)
-                val bottom = "%.4f".format(java.util.Locale.US, biasLat - delta)
+                val delta = 0.8
+                val left = "%.4f".format(java.util.Locale.US, (biasLon - delta).coerceAtLeast(LocationHelper.BD_MIN_LON))
+                val right = "%.4f".format(java.util.Locale.US, (biasLon + delta).coerceAtMost(LocationHelper.BD_MAX_LON))
+                val top = "%.4f".format(java.util.Locale.US, (biasLat + delta).coerceAtMost(LocationHelper.BD_MAX_LAT))
+                val bottom = "%.4f".format(java.util.Locale.US, (biasLat - delta).coerceAtLeast(LocationHelper.BD_MIN_LAT))
                 "&viewbox=$left,$top,$right,$bottom&bounded=0"
+            } else if (preferBangladesh) {
+                "&viewbox=${LocationHelper.BD_MIN_LON},${LocationHelper.BD_MAX_LAT},${LocationHelper.BD_MAX_LON},${LocationHelper.BD_MIN_LAT}&bounded=0"
             } else ""
-            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&addressdetails=1$countryParam$viewboxParam&q=$encoded"
+            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=10&addressdetails=1&accept-language=en,bn$countryParam$viewboxParam&q=$encoded"
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "PerfectMemory-Android")
+                .header("User-Agent", "PerfectMemory-Android/1.0 (Bangladesh Field Journal)")
                 .header("Accept", "application/json")
+                .header("Accept-Language", "en,bn")
                 .build()
 
             client.newCall(request).execute().use { response ->

@@ -160,11 +160,16 @@ fun LocationPickerDialog(
                             MapView(ctx).apply {
                                 setTileSource(TileSourceFactory.MAPNIK)
                                 setMultiTouchControls(true)
-                                val startLat = initialLat ?: 20.0
-                                val startLon = initialLon ?: 0.0
-                                val startZoom = if (initialLat != null) 14.0 else 2.5
+                                val startLat = initialLat ?: LocationHelper.BD_CENTER_LAT
+                                val startLon = initialLon ?: LocationHelper.BD_CENTER_LON
+                                val startZoom = if (initialLat != null) 14.5 else LocationHelper.BD_OVERVIEW_ZOOM
                                 controller.setZoom(startZoom)
                                 controller.setCenter(GeoPoint(startLat, startLon))
+                                if (initialLat == null) {
+                                    post {
+                                        runCatching { zoomToBoundingBox(LocationHelper.BANGLADESH_BOUNDS, false, 24) }
+                                    }
+                                }
                                 mapViewRef = this
 
                                 val tapOverlay = MapEventsOverlay(object : MapEventsReceiver {

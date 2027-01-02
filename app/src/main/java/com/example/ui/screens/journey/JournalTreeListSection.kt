@@ -438,8 +438,8 @@ fun CreateEditJourneyDialog(
     activeMapTarget?.let { target ->
         LocationPickerDialog(
             initialName = if (target == "start") startLabel else destLabel,
-            initialLat = LocationHelper.DHAKA_DEFAULT_LAT,
-            initialLon = LocationHelper.DHAKA_DEFAULT_LON,
+            initialLat = null,
+            initialLon = null,
             onDismiss = { activeMapTarget = null },
             onConfirm = { placeName, _, _ ->
                 if (target == "start") startLabel = placeName

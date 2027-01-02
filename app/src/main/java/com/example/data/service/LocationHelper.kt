@@ -22,7 +22,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.osmdroid.util.BoundingBox
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -36,10 +41,55 @@ data class PickedLocation(
     val longitude: Double
 )
 
+data class ReverseGeoDetail(
+    val displayName: String,
+    val villageOrArea: String = "",
+    val upazila: String = "",
+    val district: String = "",
+    val division: String = ""
+) {
+    /** Compact District/Upazila label used for multi-district trip summaries. */
+    val regionLabel: String
+        get() = when {
+            upazila.isNotBlank() && district.isNotBlank() -> "$upazila, $district"
+            district.isNotBlank() -> district
+            upazila.isNotBlank() -> upazila
+            division.isNotBlank() -> division
+            else -> ""
+        }
+}
+
 object LocationHelper {
-    const val DHAKA_DEFAULT_LAT = 23.8103
-    const val DHAKA_DEFAULT_LON = 90.4125
+    // Full Bangladesh geographic bounding box (every division, district, upazila, & village)
+    const val BD_MIN_LAT = 20.5
+    const val BD_MAX_LAT = 26.7
+    const val BD_MIN_LON = 88.0
+    const val BD_MAX_LON = 92.8
+    const val BD_CENTER_LAT = 23.6850
+    const val BD_CENTER_LON = 90.3563
+    const val BD_OVERVIEW_ZOOM = 7.0
     const val DEFAULT_FOCUS_ZOOM = 16.5
+
+    val BANGLADESH_BOUNDS: BoundingBox
+        get() = BoundingBox(BD_MAX_LAT, BD_MAX_LON, BD_MIN_LAT, BD_MIN_LON)
+
+    // Backwards-compatible alias pointing to geographic center of Bangladesh (never Dhaka-biased)
+    const val DHAKA_DEFAULT_LAT = BD_CENTER_LAT
+    const val DHAKA_DEFAULT_LON = BD_CENTER_LON
+
+    private val geoHttpClient = OkHttpClient.Builder()
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private val reverseCache = LinkedHashMap<String, ReverseGeoDetail>()
+    private val rawCoordRegex = Regex("^-?\\d+\\.\\d+,\\s*-?\\d+\\.\\d+$")
+
+    fun isRawCoordinates(label: String): Boolean = rawCoordRegex.matches(label.trim())
+
+    fun isInsideBangladesh(lat: Double, lon: Double): Boolean {
+        return lat in BD_MIN_LAT..BD_MAX_LAT && lon in BD_MIN_LON..BD_MAX_LON
+    }
 
     @SuppressLint("MissingPermission")
     suspend fun getLastKnownLocation(context: Context): Result<PickedLocation> = withContext(Dispatchers.IO) {
@@ -187,24 +237,222 @@ object LocationHelper {
         }
     }
 
-    @Suppress("DEPRECATION")
-    suspend fun reverseGeocodeSafe(context: Context, lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
+    @SuppressLint("MissingPermission")
+    suspend fun getQuickLastCoordinates(context: Context): Pair<Double, Double>? = withContext(Dispatchers.IO) {
         try {
-            if (!Geocoder.isPresent()) return@withContext formatCoords(lat, lon)
-            val geocoder = Geocoder(context, Locale.getDefault())
-            val addresses = geocoder.getFromLocation(lat, lon, 1)
-            val addr = addresses?.firstOrNull()
-            if (addr != null) {
-                val parts = listOfNotNull(
-                    addr.featureName?.takeIf { !it.matches(Regex("[0-9+\\-\\s]+")) },
-                    addr.subLocality ?: addr.locality,
-                    addr.adminArea
-                ).distinct()
-                if (parts.isNotEmpty()) return@withContext parts.take(2).joinToString(", ")
+            val fused = try {
+                val client = LocationServices.getFusedLocationProviderClient(context)
+                suspendCancellableCoroutine<Location?> { cont ->
+                    client.lastLocation
+                        .addOnSuccessListener { loc -> if (cont.isActive) cont.resume(loc) }
+                        .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                }
+            } catch (_: Exception) {
+                null
             }
-            formatCoords(lat, lon)
+            val loc = fused ?: fetchLocationManagerBest(context)
+            loc?.let { it.latitude to it.longitude }
         } catch (_: Exception) {
-            formatCoords(lat, lon)
+            null
+        }
+    }
+
+    /**
+     * High-accuracy reverse geocoding covering all of Bangladesh (divisions, districts,
+     * upazilas, unions, villages, bazars, highways). Uses Android Geocoder first, then
+     * falls back to OpenStreetMap Nominatim (zoom=18&addressdetails=1) in EN+BN.
+     */
+    @Suppress("DEPRECATION")
+    suspend fun reverseGeocodeDetailed(
+        context: Context,
+        lat: Double,
+        lon: Double,
+        preferBangla: Boolean = false
+    ): ReverseGeoDetail = withContext(Dispatchers.IO) {
+        val cacheKey = "${"%.4f".format(Locale.US, lat)},${"%.4f".format(Locale.US, lon)}|${if (preferBangla) "bn" else "en"}"
+        synchronized(reverseCache) {
+            reverseCache[cacheKey]?.let { return@withContext it }
+        }
+
+        // 1. Try Nominatim reverse API first for rural BD accuracy (union/village/upazila/district),
+        //    or merge cleanly with Android Geocoder. If offline, Android Geocoder handles it cleanly.
+        val geocoderDetail = tryAndroidGeocoder(context, lat, lon, preferBangla)
+        val hasRichLocal = geocoderDetail != null &&
+            geocoderDetail.displayName.isNotBlank() &&
+            !isRawCoordinates(geocoderDetail.displayName) &&
+            (geocoderDetail.upazila.isNotBlank() || geocoderDetail.district.isNotBlank()) &&
+            !geocoderDetail.displayName.equals("Unknown location", ignoreCase = true)
+
+        val finalDetail = if (hasRichLocal) {
+            geocoderDetail!!
+        } else {
+            val nominatim = tryNominatimReverse(lat, lon, preferBangla)
+            when {
+                nominatim != null && nominatim.displayName.isNotBlank() -> {
+                    // Merge any missing fields from Android Geocoder
+                    ReverseGeoDetail(
+                        displayName = nominatim.displayName,
+                        villageOrArea = nominatim.villageOrArea.ifBlank { geocoderDetail?.villageOrArea.orEmpty() },
+                        upazila = nominatim.upazila.ifBlank { geocoderDetail?.upazila.orEmpty() },
+                        district = nominatim.district.ifBlank { geocoderDetail?.district.orEmpty() },
+                        division = nominatim.division.ifBlank { geocoderDetail?.division.orEmpty() }
+                    )
+                }
+                geocoderDetail != null && geocoderDetail.displayName.isNotBlank() -> geocoderDetail
+                else -> ReverseGeoDetail(displayName = formatCoords(lat, lon))
+            }
+        }
+
+        if (!isRawCoordinates(finalDetail.displayName)) {
+            synchronized(reverseCache) {
+                if (reverseCache.size > 160) {
+                    reverseCache.keys.firstOrNull()?.let { reverseCache.remove(it) }
+                }
+                reverseCache[cacheKey] = finalDetail
+            }
+        }
+        finalDetail
+    }
+
+    suspend fun reverseGeocodeSafe(context: Context, lat: Double, lon: Double): String {
+        val isBn = Locale.getDefault().language.equals("bn", ignoreCase = true)
+        return reverseGeocodeDetailed(context, lat, lon, preferBangla = isBn).displayName
+    }
+
+    @Suppress("DEPRECATION")
+    private fun tryAndroidGeocoder(
+        context: Context,
+        lat: Double,
+        lon: Double,
+        preferBangla: Boolean
+    ): ReverseGeoDetail? {
+        return try {
+            if (!Geocoder.isPresent()) return null
+            val locale = if (preferBangla) Locale("bn", "BD") else Locale("en", "BD")
+            val geocoder = Geocoder(context, locale)
+            val addr = geocoder.getFromLocation(lat, lon, 1)?.firstOrNull() ?: return null
+
+            val feature = addr.featureName?.trim()
+                ?.takeIf { it.isNotBlank() && !it.matches(Regex("[0-9+\\-\\s.,°]+")) && !it.equals("Unnamed Road", ignoreCase = true) }
+            val subLocality = addr.subLocality?.trim()?.takeIf { it.isNotBlank() }
+            val thoroughfare = addr.thoroughfare?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unnamed Road", ignoreCase = true) }
+            val locality = addr.locality?.trim()?.takeIf { it.isNotBlank() }
+            val subAdmin = addr.subAdminArea?.trim()?.takeIf { it.isNotBlank() }
+            val admin = addr.adminArea?.trim()?.takeIf { it.isNotBlank() }
+
+            val village = subLocality ?: feature ?: thoroughfare ?: ""
+            val upazila = (if (locality != null && locality != village) locality else subAdmin) ?: ""
+            val district = (subAdmin ?: admin ?: "").replace(" District", "", ignoreCase = true)
+                .replace(" Division", "", ignoreCase = true).trim()
+            val division = (admin ?: "").trim()
+
+            val parts = listOfNotNull(
+                village.takeIf { it.isNotBlank() },
+                upazila.takeIf { it.isNotBlank() && !it.equals(village, ignoreCase = true) },
+                district.takeIf { it.isNotBlank() && !it.equals(upazila, ignoreCase = true) && !it.equals(village, ignoreCase = true) }
+            ).distinctBy { it.lowercase() }
+
+            val label = parts.take(3).joinToString(", ")
+            if (label.isBlank()) null
+            else ReverseGeoDetail(
+                displayName = label,
+                villageOrArea = village,
+                upazila = upazila,
+                district = district,
+                division = division
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun tryNominatimReverse(
+        lat: Double,
+        lon: Double,
+        preferBangla: Boolean
+    ): ReverseGeoDetail? {
+        return try {
+            val langHeader = if (preferBangla) "bn,en" else "en,bn"
+            val latStr = "%.6f".format(Locale.US, lat)
+            val lonStr = "%.6f".format(Locale.US, lon)
+            val url = "https://nominatim.openstreetmap.org/reverse?format=json&lat=$latStr&lon=$lonStr&zoom=18&addressdetails=1"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "PerfectMemory-Android/1.0 (Bangladesh Field Journal)")
+                .header("Accept", "application/json")
+                .header("Accept-Language", langHeader)
+                .build()
+
+            geoHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body?.string() ?: return null
+                val root = JSONObject(body)
+                val addr = root.optJSONObject("address")
+
+                val name = root.optString("name", "").trim()
+                    .takeIf { it.isNotBlank() && !it.equals("Unnamed Road", ignoreCase = true) }
+                val village = addr?.let {
+                    it.optString("village")
+                        .ifBlank { it.optString("hamlet") }
+                        .ifBlank { it.optString("neighbourhood") }
+                        .ifBlank { it.optString("suburb") }
+                        .ifBlank { it.optString("quarter") }
+                        .ifBlank { it.optString("amenity") }
+                        .ifBlank { it.optString("road") }
+                }.orEmpty().trim()
+                val unionOrTown = addr?.let {
+                    it.optString("town")
+                        .ifBlank { it.optString("municipality") }
+                        .ifBlank { it.optString("city_district") }
+                        .ifBlank { it.optString("borough") }
+                        .ifBlank { it.optString("city") }
+                }.orEmpty().trim()
+                val upazila = addr?.let {
+                    it.optString("county")
+                        .ifBlank { it.optString("subdistrict") }
+                        .ifBlank { it.optString("municipality") }
+                        .ifBlank { unionOrTown }
+                }.orEmpty().trim()
+                    .replace(" Upazila", "", ignoreCase = true)
+                    .replace(" Subdistrict", "", ignoreCase = true)
+                    .trim()
+                val district = addr?.let {
+                    it.optString("state_district")
+                        .ifBlank { it.optString("city") }
+                        .ifBlank { it.optString("region") }
+                }.orEmpty().trim()
+                    .replace(" District", "", ignoreCase = true)
+                    .replace(" Zila", "", ignoreCase = true)
+                    .trim()
+                val division = addr?.optString("state", "").orEmpty().trim()
+
+                val primarySpot = name ?: village.ifBlank { unionOrTown }
+                val parts = listOfNotNull(
+                    primarySpot.takeIf { it.isNotBlank() },
+                    upazila.takeIf { it.isNotBlank() && !it.equals(primarySpot, ignoreCase = true) },
+                    district.takeIf { it.isNotBlank() && !it.equals(upazila, ignoreCase = true) && !it.equals(primarySpot, ignoreCase = true) }
+                ).distinctBy { it.lowercase() }
+
+                val label = when {
+                    parts.isNotEmpty() -> parts.take(3).joinToString(", ")
+                    else -> root.optString("display_name", "")
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && !it.equals("Bangladesh", ignoreCase = true) && !it.matches(Regex("^\\d{4,}$")) }
+                        .take(3)
+                        .joinToString(", ")
+                }
+                if (label.isBlank()) null
+                else ReverseGeoDetail(
+                    displayName = label,
+                    villageOrArea = primarySpot,
+                    upazila = upazila,
+                    district = district,
+                    division = division
+                )
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

@@ -31,9 +31,14 @@ import com.example.data.service.LfeScheduleTemplate
 import com.example.data.service.LiveWeather
 import com.example.data.service.LocationHelper
 import com.example.data.service.PdfBookExporter
+import com.example.data.service.WalkRecapGenerator
 import com.example.data.service.WalkSnapshotGenerator
 import com.example.data.service.WalkTrackingState
 import com.example.data.service.WeatherService
+import android.graphics.Bitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.SharedFlow
 import android.Manifest
 import android.content.pm.PackageManager
@@ -122,6 +127,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _cloudStatusMessage = MutableStateFlow<String?>(null)
     val cloudStatusMessage: StateFlow<String?> = _cloudStatusMessage.asStateFlow()
+
+    private val _isGeneratingWalkRecap = MutableStateFlow(false)
+    val isGeneratingWalkRecap: StateFlow<Boolean> = _isGeneratingWalkRecap.asStateFlow()
 
     val currentAppVersion: String = BuildConfig.VERSION_NAME
 
@@ -616,10 +624,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun generateWalkRecapAssets(
+        session: WalkSession,
+        isBangla: Boolean,
+        baseMapBitmap: Bitmap? = null,
+        readyMsg: String? = null,
+        errorMsg: String? = null,
+        onDone: (posterPath: String?, pdfPath: String?) -> Unit = { _, _ -> }
+    ) {
+        if (_isGeneratingWalkRecap.value) {
+            onDone(session.snapshotPath, session.pdfPath)
+            return
+        }
+        viewModelScope.launch {
+            _isGeneratingWalkRecap.value = true
+            try {
+                val app = getApplication<Application>()
+                val posterPath = WalkRecapGenerator.generateDarkPosterPng(
+                    context = app,
+                    session = session,
+                    isBangla = isBangla,
+                    baseMapBitmap = baseMapBitmap
+                ).getOrNull() ?: session.snapshotPath
+
+                val pdfPath = WalkRecapGenerator.generateWalkPdfReport(
+                    context = app,
+                    session = session,
+                    posterPath = posterPath,
+                    isBangla = isBangla
+                ).getOrNull() ?: session.pdfPath
+
+                if (posterPath != null || pdfPath != null) {
+                    repo.updateWalkRecapAssets(session.id, posterPath, pdfPath)
+                    if (!readyMsg.isNullOrBlank()) _toastMessage.value = readyMsg
+                } else if (!errorMsg.isNullOrBlank()) {
+                    _toastMessage.value = errorMsg
+                }
+                onDone(posterPath, pdfPath)
+            } catch (_: Exception) {
+                if (!errorMsg.isNullOrBlank()) _toastMessage.value = errorMsg
+                onDone(session.snapshotPath, session.pdfPath)
+            } finally {
+                _isGeneratingWalkRecap.value = false
+            }
+        }
+    }
+
+    fun shareWalkPosterPng(
+        context: Context,
+        session: WalkSession,
+        isBangla: Boolean,
+        chooserTitle: String,
+        errorMsg: String
+    ) {
+        val existing = session.snapshotPath
+        if (!existing.isNullOrBlank() && File(existing).exists() && existing.contains("walk_recap_")) {
+            WalkRecapGenerator.shareFile(context, existing, "image/png", chooserTitle)
+                .onFailure { _toastMessage.value = errorMsg }
+            return
+        }
+        generateWalkRecapAssets(
+            session = session,
+            isBangla = isBangla,
+            errorMsg = errorMsg
+        ) { posterPath, _ ->
+            if (!posterPath.isNullOrBlank()) {
+                WalkRecapGenerator.shareFile(context, posterPath, "image/png", chooserTitle)
+                    .onFailure { _toastMessage.value = errorMsg }
+            } else {
+                _toastMessage.value = errorMsg
+            }
+        }
+    }
+
+    fun shareWalkPdfReport(
+        context: Context,
+        session: WalkSession,
+        isBangla: Boolean,
+        chooserTitle: String,
+        errorMsg: String
+    ) {
+        val existing = session.pdfPath
+        if (!existing.isNullOrBlank() && File(existing).exists()) {
+            WalkRecapGenerator.shareFile(context, existing, "application/pdf", chooserTitle)
+                .onFailure { _toastMessage.value = errorMsg }
+            return
+        }
+        generateWalkRecapAssets(
+            session = session,
+            isBangla = isBangla,
+            errorMsg = errorMsg
+        ) { _, pdfPath ->
+            if (!pdfPath.isNullOrBlank()) {
+                WalkRecapGenerator.shareFile(context, pdfPath, "application/pdf", chooserTitle)
+                    .onFailure { _toastMessage.value = errorMsg }
+            } else {
+                _toastMessage.value = errorMsg
+            }
+        }
+    }
+
+    private suspend fun ensurePosterPath(session: WalkSession, isBangla: Boolean): String? {
+        val existing = session.snapshotPath
+        if (!existing.isNullOrBlank() && withContext(Dispatchers.IO) { File(existing).exists() }) {
+            return existing
+        }
+        val generated = WalkRecapGenerator.generateDarkPosterPng(getApplication(), session, isBangla).getOrNull()
+        if (generated != null) {
+            repo.updateWalkRecapAssets(session.id, generated, session.pdfPath)
+        }
+        return generated
+    }
+
     fun saveWalkToNotebook(session: WalkSession, notebookId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
-            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            val snap = ensurePosterPath(session, isBangla)
             repo.saveWalkToNotebook(session, notebookId, snap, isBangla)
             refreshStorageStats()
             _toastMessage.value = successMsg
@@ -629,8 +748,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveWalkToJourney(session: WalkSession, journeyId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
-            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            val snap = ensurePosterPath(session, isBangla)
             repo.saveWalkToJourney(session, journeyId, snap, isBangla)
             refreshStorageStats()
             _toastMessage.value = successMsg
@@ -640,8 +758,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveWalkToFieldSession(session: WalkSession, fieldSessionId: String, isBangla: Boolean, successMsg: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val snap = session.snapshotPath ?: WalkSnapshotGenerator.renderEditorialMapSnapshot(getApplication(), session).getOrNull()
-            if (snap != null && session.snapshotPath == null) repo.updateWalkSnapshot(session.id, snap)
+            val snap = ensurePosterPath(session, isBangla)
             repo.saveWalkToFieldSession(session, fieldSessionId, snap, isBangla)
             _toastMessage.value = successMsg
             onDone()
@@ -689,7 +806,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val coords = if (hasLoc) {
                     LocationHelper.getLastKnownLocation(appCtx).getOrNull()?.let { it.latitude to it.longitude }
                 } else null
-                val (lat, lon) = coords ?: (LocationHelper.DHAKA_DEFAULT_LAT to LocationHelper.DHAKA_DEFAULT_LON)
+                val (lat, lon) = coords ?: (LocationHelper.BD_CENTER_LAT to LocationHelper.BD_CENTER_LON)
                 WeatherService.fetchCurrentWeather(lat, lon)
                     .onSuccess { w ->
                         prefs.saveCachedWeather(w)

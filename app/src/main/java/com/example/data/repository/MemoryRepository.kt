@@ -571,8 +571,20 @@ class MemoryRepository(
         walkSessionDao.updateSnapshotPath(sessionId, snapshotPath)
     }
 
+    suspend fun updateWalkRecapAssets(
+        sessionId: String,
+        posterPath: String?,
+        pdfPath: String?
+    ) = withContext(Dispatchers.IO) {
+        walkSessionDao.updateRecapAssets(sessionId, posterPath, pdfPath)
+    }
+
     suspend fun deleteWalkSession(sessionId: String) = withContext(Dispatchers.IO) {
-        walkSessionDao.getById(sessionId)?.snapshotPath?.let { path ->
+        val existing = walkSessionDao.getById(sessionId)
+        existing?.snapshotPath?.let { path ->
+            try { File(path).takeIf { it.exists() }?.delete() } catch (_: Exception) {}
+        }
+        existing?.pdfPath?.let { path ->
             try { File(path).takeIf { it.exists() }?.delete() } catch (_: Exception) {}
         }
         walkSessionDao.deleteById(sessionId)

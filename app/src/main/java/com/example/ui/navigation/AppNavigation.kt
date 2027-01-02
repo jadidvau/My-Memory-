@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -58,6 +59,7 @@ fun PerfectMemoryAppRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: TopTab.SHELF.route
     val palette = LocalJournalPalette.current
+    val context = LocalContext.current
 
     val notebooks by viewModel.notebooks.collectAsStateWithLifecycle()
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
@@ -87,6 +89,7 @@ fun PerfectMemoryAppRoot(
     val cloudStatusMessage by viewModel.cloudStatusMessage.collectAsStateWithLifecycle()
     val walkSessions by viewModel.walkSessions.collectAsStateWithLifecycle()
     val walkTrackingState by viewModel.walkTrackingState.collectAsStateWithLifecycle()
+    val isGeneratingWalkRecap by viewModel.isGeneratingWalkRecap.collectAsStateWithLifecycle()
 
     var focusLatLon by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var activeRouteJourneyId by remember { mutableStateOf<String?>(null) }
@@ -316,10 +319,37 @@ fun PerfectMemoryAppRoot(
                             notebooks = notebooks,
                             journeys = journeys,
                             fieldSessions = fieldSessions,
+                            isGeneratingRecap = isGeneratingWalkRecap,
                             onBack = { navController.popBackStack() },
                             onRenameWalk = viewModel::renameWalkSession,
                             onDeleteWalk = viewModel::deleteWalkSession,
-                            onSnapshotCaptured = viewModel::updateWalkSnapshotPath,
+                            onRegenerateRecap = { ws, tileBmp ->
+                                viewModel.generateWalkRecapAssets(
+                                    session = ws,
+                                    isBangla = appStrings.isBangla,
+                                    baseMapBitmap = tileBmp,
+                                    readyMsg = appStrings.walkRecapReadyMsg,
+                                    errorMsg = appStrings.walkShareFailedMsg
+                                )
+                            },
+                            onSharePosterPng = { ws ->
+                                viewModel.shareWalkPosterPng(
+                                    context = context,
+                                    session = ws,
+                                    isBangla = appStrings.isBangla,
+                                    chooserTitle = appStrings.walkSharePngBtn,
+                                    errorMsg = appStrings.walkShareFailedMsg
+                                )
+                            },
+                            onSharePdfReport = { ws ->
+                                viewModel.shareWalkPdfReport(
+                                    context = context,
+                                    session = ws,
+                                    isBangla = appStrings.isBangla,
+                                    chooserTitle = appStrings.walkSharePdfBtn,
+                                    errorMsg = appStrings.walkShareFailedMsg
+                                )
+                            },
                             onSaveToNotebook = { ws, nbId ->
                                 viewModel.saveWalkToNotebook(ws, nbId, appStrings.isBangla, appStrings.walkSavedToJournalMsg)
                             },

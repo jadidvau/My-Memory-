@@ -319,7 +319,27 @@ data class WalkStrings(
     val walkDiscardBtn: String,
     val walkStepsUnit: String,
     val walkRenameTitle: String,
-    val walkNoRouteGpsNote: String
+    val walkNoRouteGpsNote: String,
+    val walkTabPoster: String,
+    val walkTabMap: String,
+    val walkSharePngBtn: String,
+    val walkSharePdfBtn: String,
+    val walkGeneratingRecap: String,
+    val walkPauseStopBadge: String,
+    val walkMovingLabel: String,
+    val walkHaltLabel: String,
+    val walkTransitLabel: String,
+    val walkFarthestLabel: String,
+    val walkLongestHaltLabel: String,
+    val walkTotalHaltLabel: String,
+    val walkStartToEndLabel: String,
+    val walkRefreshPosterBtn: String,
+    val walkShareFailedMsg: String,
+    val walkRecapPosterHint: String,
+    val walkTimelineTitle: String,
+    val walkRecapReadyMsg: String,
+    val walkPdfMissingNote: String,
+    val walkDistrictsPassedLabel: String
 )
 
 /**
@@ -644,6 +664,26 @@ data class AppStrings(
     val walkStepsUnit: String get() = walk.walkStepsUnit
     val walkRenameTitle: String get() = walk.walkRenameTitle
     val walkNoRouteGpsNote: String get() = walk.walkNoRouteGpsNote
+    val walkTabPoster: String get() = walk.walkTabPoster
+    val walkTabMap: String get() = walk.walkTabMap
+    val walkSharePngBtn: String get() = walk.walkSharePngBtn
+    val walkSharePdfBtn: String get() = walk.walkSharePdfBtn
+    val walkGeneratingRecap: String get() = walk.walkGeneratingRecap
+    val walkPauseStopBadge: String get() = walk.walkPauseStopBadge
+    val walkMovingLabel: String get() = walk.walkMovingLabel
+    val walkHaltLabel: String get() = walk.walkHaltLabel
+    val walkTransitLabel: String get() = walk.walkTransitLabel
+    val walkFarthestLabel: String get() = walk.walkFarthestLabel
+    val walkLongestHaltLabel: String get() = walk.walkLongestHaltLabel
+    val walkTotalHaltLabel: String get() = walk.walkTotalHaltLabel
+    val walkStartToEndLabel: String get() = walk.walkStartToEndLabel
+    val walkRefreshPosterBtn: String get() = walk.walkRefreshPosterBtn
+    val walkShareFailedMsg: String get() = walk.walkShareFailedMsg
+    val walkRecapPosterHint: String get() = walk.walkRecapPosterHint
+    val walkTimelineTitle: String get() = walk.walkTimelineTitle
+    val walkRecapReadyMsg: String get() = walk.walkRecapReadyMsg
+    val walkPdfMissingNote: String get() = walk.walkPdfMissingNote
+    val walkDistrictsPassedLabel: String get() = walk.walkDistrictsPassedLabel
 }
 
 fun stringsFor(language: AppLanguage): AppStrings {
